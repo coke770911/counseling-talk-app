@@ -8,7 +8,7 @@ html(lang="en")
     link(rel='stylesheet', href='/stylesheets/sign-in.css')
   body(class="text-center")
     main.form-signin.w-100.m-auto
-      form(action="/login" method="post")
+      form#loginForm(action="/login" method="post")
         h1.h3.mb-3.fw-normal 諮商系統
         .form-floating
           input(type="text" class="form-control" id="account" name="account" placeholder="Account" value=account )
@@ -17,6 +17,21 @@ html(lang="en")
           input(type="password" class="form-control" id="password" name="password" placeholder="Password")
           label(for="password") 密碼
           span(style="color:red;")= Message
-        button(class="w-100 btn btn-lg btn-primary" type="submit") 登入
+        button#loginBtn(class="w-100 btn btn-lg btn-primary" type="submit") 登入
         p.mt-5.mb-3.text-muted &copy; 2023
     script(src="/javascripts/bootstrap/bootstrap.min.js")
+    script.
+      // 防止重複送出：送出後停用按鈕
+      (function () {
+        var form = document.getElementById('loginForm')
+        var btn = document.getElementById('loginBtn')
+        var loading = false
+        form.addEventListener('submit', function (e) {
+          if (loading) { e.preventDefault(); return }
+          loading = true
+          btn.disabled = true
+          btn.textContent = '登入中…'
+        })
+        // 帳密錯誤後焦點移到密碼欄
+        if (document.getElementById('account').value) document.getElementById('password').focus()
+      })()
