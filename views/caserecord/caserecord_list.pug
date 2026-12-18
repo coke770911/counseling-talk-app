@@ -26,9 +26,7 @@ block content
     document.addEventListener('DOMContentLoaded', function() {
       const table = new Tabulator("#maintable", {
         layout : "fitDataFill",
-        ajaxURL: "/case",
-        ajaxConfig: "get",
-        ajaxContentType: "json",
+        ...tabulatorApi('/cases'),
         minHeight: 768,
         layoutColumnsOnNewData : true ,
         placeholder: "查無個管案件資料",
@@ -81,7 +79,15 @@ block content
           accordion_item.classList.add("accordion-item");
           let accordion_header = document.createElement("h2");
           accordion_header.classList.add("accordion-header");
-          accordion_header.innerHTML = '<button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapse'+row.getData().id+'" aria-expanded="true" aria-controls="#collapse'+row.getData().id+'">'+row.getData().memberName+' 晤談記錄列表 '+row.getData().hasTalkRecord.length+'筆紀錄</button>'
+          let headerBtn = document.createElement("button");
+          headerBtn.className = "accordion-button collapsed";
+          headerBtn.type = "button";
+          headerBtn.setAttribute("data-bs-toggle", "collapse");
+          headerBtn.setAttribute("data-bs-target", "#collapse" + row.getData().id);
+          headerBtn.setAttribute("aria-expanded", "true");
+          headerBtn.setAttribute("aria-controls", "collapse" + row.getData().id);
+          headerBtn.textContent = row.getData().memberName + ' 晤談記錄列表 ' + row.getData().hasTalkRecord.length + '筆紀錄';
+          accordion_header.appendChild(headerBtn);
           let accordion_collapse = document.createElement("div");
           accordion_collapse.id = "collapse"+row.getData().id
           accordion_collapse.classList.add("accordion-collapse");
@@ -149,16 +155,27 @@ block content
         }
       })
 
-      document.querySelector('#btn-search').addEventListener('click',(e) => {
+      let searching = false
+      document.querySelector('#btn-search').addEventListener('click', () => {
+        if (searching) return
+        searching = true
         mask.show()
-        axios.get('/case/'+document.querySelector('#txt-search').value)
-        .then((res) => { 
-          table.setData(res.data);
-        }).catch((error) => { 
-          Swal.fire(error.response.data.msg)
-        }).finally(() => { 
-          mask.hide()
-        })
+        const q = document.querySelector('#txt-search').value.trim()
+        table.setData('/api/v1/cases', q === '' ? {} : { q: q })
+          .catch(() => { Swal.fire('查詢失敗，請稍後再試。') })
+          .finally(() => { searching = false; mask.hide() })
+      })
+
+      /**
+       * 取得個案並確認尚未結案
+       * @param {string} caseId
+       */
+      const getOpenCase = (caseId) => api.get('/cases/' + caseId).then((res) => {
+        if (res.data.data.isClose) {
+          Swal.fire('個案已結案。')
+          return null
+        }
+        return res.data.data
       })
 
       document.getElementsByTagName("body")[0].addEventListener('click', function (event) {
@@ -166,120 +183,76 @@ block content
         if(!target.getAttribute("class")) { return }
         //填寫晤談紀錄
         if(target.getAttribute("class").indexOf("btn-CreatTalk") !== -1) {
-          if(target.getAttribute("data-caseId")) {
-            mask.show()
-            let caseId = target.getAttribute("data-caseId");
-            let QueryStringObj = {}
-            QueryStringObj.CaseRecordId = caseId
-            QueryStringObj.CalendarId = 0
-            QueryStringObj.RecordId = 0
-            axios.get('/case/state/'+caseId).then((res) => { 
-              document.location.href = '/talk/view?'+new URLSearchParams(QueryStringObj).toString()
-            }).catch((error) => { 
-              Swal.fire(error.response.data.msg)
-            }).finally(() => { 
-              mask.hide()
-            })
-          }
+          const caseId = target.getAttribute("data-caseId")
+          if (!caseId) return
+          mask.show()
+          getOpenCase(caseId).then((c) => {
+            if (c === null) return
+            const qs = new URLSearchParams({ CaseRecordId: caseId, CalendarId: 0, RecordId: 0 }).toString()
+            document.location.href = '/talk/view?' + qs
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error))
+          }).finally(() => { mask.hide() })
         }
 
         //填寫結案紀錄
         if(target.getAttribute("class").indexOf("btn-CloseCase") !== -1) {
-          if(target.getAttribute("data-caseId")) {
-            mask.show()
-            let caseId = target.getAttribute("data-caseId");
-            let QueryStringObj = {}
-            QueryStringObj.CaseRecordId = caseId
-            QueryStringObj.CloseId = 0
-            axios.get('/case/state/'+caseId).then((res) => { 
-              axios.get('/close/view?'+new URLSearchParams(QueryStringObj).toString()).then((res) => { 
-                document.location.href = '/close/view?'+new URLSearchParams(QueryStringObj).toString()
-              }).catch((error) => { 
-                Swal.fire(error.response.data.msg)
-              })       
-            }).catch((error) => { 
-              Swal.fire(error.response.data.msg)
-            }).finally(() => { 
-              mask.hide()
-            })
-          }
+          const caseId = target.getAttribute("data-caseId")
+          if (!caseId) return
+          mask.show()
+          getOpenCase(caseId).then((c) => {
+            if (c === null) return
+            document.location.href = '/close/view?' + new URLSearchParams({ CaseRecordId: caseId }).toString()
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error))
+          }).finally(() => { mask.hide() })
         }
 
         //delete
         if(target.getAttribute("class").indexOf("btn-DelCase") !== -1) {
-          if(target.getAttribute("data-caseId")) {
-            let caseId = target.getAttribute("data-caseId");
-            axios.get('/case/state/'+caseId).then((res) => { 
-              Swal.fire({
-                title: '是否刪除個案。',
-                showCancelButton: true,
-                confirmButtonText: '確認',
-                cancelButtonText: '取消',
-              }).then((result) => {
-                if (result.isConfirmed) {
-                  axios.delete('/case',{ params: { id: caseId } }).then( res => {
-                    Swal.fire(res.data.msg).then((result) => {
-                      axios.get('/case').then((res) => { 
-                        table.setData(res.data) 
-                      }).catch((error) => { 
-                        Swal.fire(error.response.data.msg) 
-                      })
-                    })
-                  }).catch((error) => { 
-                    Swal.fire(error.response.data.msg)
-                  }).finally(() =>{
-                    mask.hide()
-                  })
-                } 
-              })
-            }).catch((error) => { 
-              Swal.fire(error.response.data.msg)
-            }).finally(() => { 
-              mask.hide()
-            })
-
-          }
+          const caseId = target.getAttribute("data-caseId")
+          if (!caseId) return
+          Swal.fire({
+            title: '是否刪除個案。',
+            showCancelButton: true,
+            confirmButtonText: '確認',
+            cancelButtonText: '取消',
+          }).then((result) => {
+            if (!result.isConfirmed) return
+            mask.show()
+            api.delete('/cases/' + caseId).then(() => {
+              Swal.fire('已刪除個案追蹤資料。')
+              table.setData()
+            }).catch((error) => {
+              Swal.fire(apiErrorMessage(error))
+            }).finally(() => { mask.hide() })
+          })
         }
+
         //update
         if(target.getAttribute("class").indexOf("btn-CreatCase") !== -1) {
-          if(target.getAttribute("data-caseId")) {
-            let caseId = target.getAttribute("data-caseId");
-            axios.get('/case/state/'+caseId).then((res) => { 
-              Swal.fire({
-                title: '是否修改個案。',
-                showCancelButton: true,
-                confirmButtonText: '確認',
-                cancelButtonText: '取消',
-              }).then((result) => {
-                if (result.isConfirmed) {
-                  axios.get('/case/view',{ params: { id: caseId } }).then(res => {
-                    let LoadHTML = document.createElement("div")
-                    LoadHTML.innerHTML = res.data
-                    Array.from(LoadHTML.querySelectorAll('script')).forEach(element => {
-                      let $script = document.createElement('script');
-                      $script.text = element.text
-                      LoadHTML.appendChild($script)
-                    })
-                    document.querySelector('body').prepend(LoadHTML)
-                  }).catch((error) => { 
-                    Swal.fire(error.response.data.msg)
-                  }).finally(() =>{
-                    mask.hide()
-                  })
-                } 
+          const caseId = target.getAttribute("data-caseId")
+          if (!caseId) return
+          mask.show()
+          getOpenCase(caseId).then((c) => {
+            if (c === null) return
+            return axios.get('/case/view', { params: { id: caseId } }).then((res) => {
+              let LoadHTML = document.createElement("div")
+              LoadHTML.innerHTML = res.data
+              Array.from(LoadHTML.querySelectorAll('script')).forEach(element => {
+                let $script = document.createElement('script');
+                $script.text = element.text
+                LoadHTML.appendChild($script)
               })
-            }).catch((error) => { 
-              Swal.fire(error.response.data.msg)
-            }).finally(() => { 
-              mask.hide()
+              document.querySelector('body').prepend(LoadHTML)
             })
-
-          }
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error, '樣板發生錯誤。'))
+          }).finally(() => { mask.hide() })
         }
-        
+
         //晤談紀錄查詢
         if(target.getAttribute("class").indexOf("btn-infoTalk") !== -1) {
-          console.dir("A")
           if(target.getAttribute("data-talkId")) {
             let QueryStringObj = {}
             QueryStringObj.CaseRecordId = 0

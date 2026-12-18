@@ -3,32 +3,45 @@
   "version": "1.2.0",
   "private": true,
   "scripts": {
-    "start": "nodemon --watch . --ext js,pug ./bin/www"
+    "start": "node ./bin/www",
+    "dev": "node --watch-path=. --watch-preserve-output ./bin/www",
+    "typecheck": "tsc -p jsconfig.json",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
+    "db:migrate": "sequelize-cli db:migrate",
+    "test:mssql": "node scripts/test-db/run-tests.js",
+    "test:db:setup": "node scripts/test-db/setup.js"
   },
   "dependencies": {
-    "axios": "^1.3.4",
-    "bootstrap": "^5.3.0-alpha1",
-    "connect-sqlite3": "^0.9.13",
-    "cookie-parser": "~1.4.4",
-    "date-and-time": "^3.0.0",
-    "debug": "~2.6.9",
-    "dotenv": "^16.0.3",
-    "express": "^4.18.2",
-    "express-session": "^1.17.3",
-    "fullcalendar": "^6.1.5",
-    "http-errors": "~1.6.3",
-    "md5": "^2.3.0",
-    "morgan": "~1.9.1",
-    "multer": "^1.4.5-lts.1",
-    "pug": "^3.0.2",
-    "sequelize": "^6.28.1",
-    "sqlite3": "^5.1.4",
-    "sweetalert2": "^11.4.8",
+    "axios": "^1.22.0",
+    "bootstrap": "^5.3.9",
+    "cookie-parser": "^1.4.7",
+    "date-and-time": "^3.6.0",
+    "debug": "^4.4.3",
+    "dotenv": "^16.6.1",
+    "express": "^5.3.0",
+    "fullcalendar": "^6.1.22",
+    "http-errors": "^2.0.1",
+    "jose": "^6.3.1",
+    "morgan": "^1.12.1",
+    "pug": "^3.0.4",
+    "sequelize": "^6.37.8",
+    "sweetalert2": "^11.26.28",
     "tabulator-tables": "^5.6.1",
-    "tedious": "^18.6.1",
-    "zod": "^3.25.76"
+    "tedious": "^20.6.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "sequelize-cli": "^6.6.0"
+    "@types/cookie-parser": "^1.4.10",
+    "@types/debug": "^4.1.13",
+    "@types/express": "^5.0.6",
+    "@types/http-errors": "^2.0.5",
+    "@types/morgan": "^1.9.10",
+    "@types/node": "^24.19.5",
+    "sequelize-cli": "^6.6.5",
+    "sqlite3": "^5.1.7",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

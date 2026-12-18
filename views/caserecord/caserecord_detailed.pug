@@ -7,7 +7,6 @@
       .modal-body
         form(action="#" id="formData")
           .mb-3
-            input(type="hidden" name="id" value=CaseData.id)
             label.form-label 學號
             input.form-control(type="text" readonly name="memberUid" id="memberUid" maxlength="20" value=CaseData.memberUid )
           .mb-3
@@ -52,18 +51,15 @@
           .mb-3
             label.form-label 心理師
             select.form-select(name="caseAssign" id="caseAssign")
-              option(value='') 不指定
+              option(value='' selected=!CaseData.caseAssign) 不指定
               each value in UserList
                 if value.account === CaseData.caseAssign
                   option(value=value.account selected) #{value.username} #{value.UserAuth.titleName} 
                 else 
                   option(value=value.account) #{value.username} #{value.UserAuth.titleName} 
       .modal-footer
-        if CaseData.id === '0' 
-          buttin.btn.btn-primary(type="button" id="btn_create") 確認送出
-        else 
-          buttin.btn.btn-primary(type="button" id="btn_update") 確認修改
-        buttin.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
+        button.btn.btn-primary(type="button" id="btn_process") #{CaseData.id === 0 ? '確認送出' : '確認修改'}
+        button.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
   script.
     (function() {
       //bs遠端模板載入
@@ -73,34 +69,29 @@
         ModalElement.parentElement.parentElement.removeChild(ModalElement.parentNode) 
       })
       modalMethod.show()
-      //axios
-      if(document.querySelector('#btn_create') !== null) { 
-        document.querySelector('#btn_create').addEventListener('click', (e) => {
-          let data = new FormData(document.querySelector('#formData'));
-          axios.post('/case',data).then((res) => { 
-            Swal.fire(res.data.msg)
-            modalMethod.hide()
-            axios.get('/case/all').then((res) => { caseTable.setData(res.data) }).catch((error) => { Swal.fire(error.response.data.msg) })
-          }).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { 
-            mask.hide()
-          })
-        })   
-      }
-      
-      if(document.querySelector('#btn_update') !== null) { 
-        document.querySelector('#btn_update').addEventListener('click', (e) => {
-          let data = new FormData(document.querySelector('#formData'));
-          axios.put('/case',data).then((res) => { 
-            Swal.fire(res.data.msg)
-            modalMethod.hide()
-            axios.get('/case/all').then((res) => { caseTable.setData(res.data) }).catch((error) => { Swal.fire(error.response.data.msg) })
-          }).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { 
-            mask.hide()
-          })
-        })   
-      }
+      const caseId = !{JSON.stringify(CaseData.id)}
+      let loading = false
+      document.querySelector('#btn_process').addEventListener('click', () => {
+        if (loading) return
+        const form = formToObject(document.querySelector('#formData'))
+        const isNew = caseId === 0
+        const data = {
+          memberIdentity: form.memberIdentity,
+          memberSource: form.memberSource,
+          caseManage: form.caseManage,
+          caseAssign: form.caseAssign,
+        }
+        if (isNew) data.memberUid = form.memberUid
+        loading = true
+        mask.show()
+        const req = isNew ? api.post('/cases', data) : api.patch('/cases/' + caseId, data)
+        req.then(() => {
+          modalMethod.hide()
+          Swal.fire(isNew ? '建立完成。' : '更新完成。')
+          // 在個案追蹤清單頁時重新載入表格
+          if (typeof caseTable !== 'undefined' && caseTable) caseTable.setData()
+        }).catch((error) => {
+          Swal.fire(apiErrorMessage(error))
+        }).finally(() => { loading = false; mask.hide() })
+      })
     })()

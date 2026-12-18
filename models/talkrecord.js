@@ -29,7 +29,7 @@ module.exports = (sequelize, DataTypes) => {
     },
     refProcessesId: DataTypes.INTEGER,
     refLevelId: DataTypes.INTEGER,
-    refTheme: DataTypes.INTEGER,
+    refTheme: DataTypes.STRING,
     talkContent: DataTypes.STRING,
     processPlan: DataTypes.STRING,
     createdLocal: {

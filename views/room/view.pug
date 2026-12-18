@@ -15,9 +15,7 @@ block content
   script.
     document.addEventListener('DOMContentLoaded', function() {
       const table = new Tabulator("#maintable", {
-        ajaxURL: "/room" ,
-        ajaxConfig: "get" ,
-        ajaxContentType: "json",
+        ...tabulatorApi('/rooms', { includeDisabled: true }),
         layout: "fitDataTable" ,
         height: "100%",
         placeholder:"資料載入中",

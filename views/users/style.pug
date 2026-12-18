@@ -13,8 +13,8 @@
             label.form-label 文字顏色
             input.form-control(type="color" name="textColor" id="textColor" value=UserData.textColor )
       .modal-footer
-        buttin.btn.btn-success(type="button" id="btn_process" data-btn-type="edit") 修改
-        buttin.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
+        button.btn.btn-success(type="button" id="btn_process") 修改
+        button.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
   script.
     (function(){
       let ModalElement = document.getElementsByClassName("modal")[0]
@@ -23,9 +23,10 @@
         ModalElement.parentElement.parentElement.removeChild(ModalElement.parentNode) 
       })
       modalMethod.show()
-      //新增與修改
-      document.getElementById('btn_process').addEventListener('click', (e) => {
-        let data = new FormData(document.getElementById('formData'));
+      let loading = false
+      document.getElementById('btn_process').addEventListener('click', () => {
+        if (loading) return
+        const data = formToObject(document.getElementById('formData'))
         Swal.fire({
           text: '是否要修改行事曆顯示的顏色？',
           icon: 'warning',
@@ -35,18 +36,14 @@
           confirmButtonText: '確定',
           cancelButtonText: '取消',
         }).then((result) => {
-          if (result.isConfirmed) {
-            mask.show()
-            axios.put('/users/style',data).then((res) => {
-              Swal.fire(res.data.msg).then((result) => {
-                if(result.isConfirmed) {
-                  location.reload()
-                }
-              })
-            })
-            .catch((error) => { Swal.fire(error.response.data.msg) })
-            .finally(() => {mask.hide()})
-          }
-        })     
-      });
+          if (!result.isConfirmed) return
+          loading = true
+          mask.show()
+          api.patch('/me/preferences', data).then(() => {
+            Swal.fire('修改成功').then(() => location.reload())
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error))
+          }).finally(() => { loading = false; mask.hide() })
+        })
+      })
     })()

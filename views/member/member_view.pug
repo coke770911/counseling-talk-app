@@ -15,8 +15,8 @@ block content
             .col-12.col-md-4
               label.form-label 學生學號
               .input-group.mb-3
-                input.form-control(type="text" name="uid" value=memberData.uid)
-                button.btn.btn-outline-secondary.d-print-none(tpye="button" id="import" ) 由教務處代入基本資料
+                input.form-control(type="text" name="uid" maxlength="50" value=memberData.uid readonly=(memberData.uid !== ''))
+                button.btn.btn-outline-secondary.d-print-none(type="button" id="import") 由教務處代入基本資料
             .col-12.col-md-4
               label.form-label 學生姓名
               input.form-control(type="text" name="name" value=memberData.name readonly)
@@ -122,95 +122,82 @@ block content
               button.btn.btn-primary.d-print-none(type="button" id="btn-create") 基本資料建檔
   script.
     document.addEventListener('DOMContentLoaded', function() {
-      document.querySelector('#BaseData').addEventListener('submit', e => { 
-        e.preventDefault() 
-      })
-      document.querySelector('#import').addEventListener('click', e => {
+      const form = document.querySelector('#BaseData')
+      const originalUid = !{JSON.stringify(memberData.uid)}
+      let loading = false
+      form.addEventListener('submit', e => { e.preventDefault() })
+
+      const setValue = (name, value) => {
+        const el = document.querySelector('input[name=' + name + ']')
+        if (el) el.value = value === null || value === undefined ? '' : value
+      }
+
+      //由校務資料庫代入
+      document.querySelector('#import').addEventListener('click', () => {
+        if (loading) return
+        const uid = document.querySelector('input[name=uid]').value.trim()
+        if (uid === '') { Swal.fire('學號請勿空白。'); return }
+        loading = true
         mask.show()
-        if(document.querySelector("input[name=uid]").value === "") {
-            Swal.fire('學號請勿空白。')
-            mask.hide()
-            return 
-          }
-        axios.get('/member/data/'+document.querySelector("input[name=uid]").value).then( res => {
-          let data = res.data
-          if(data === "") {
-            Swal.fire('查無學生資料。')
-            mask.hide()
-            return 
-          }
-          document.querySelector("input[name=name]").value = data.chi_name
-          document.querySelector("input[name=birthday]").value = data.birthday
-          document.querySelector("input[name=sex]").value = data.sex
-          document.querySelector("input[name=age]").value = data.age
-          document.querySelector("input[name=cardId]").value = data.id_no
-          document.querySelector("input[name=dept]").value = data.dept_name
-          document.querySelector("input[name=grade]").value = data.degree
-          document.querySelector("input[name=class]").value = data.class
-
-          document.querySelector("input[name=mobile]").value = data.mobile
-          document.querySelector("input[name=tel]").value = data.tel
-          document.querySelector("input[name=email]").value = data.mail
-          document.querySelector("input[name=address]").value = data.addr
-          document.querySelector("input[name=regaddress]").value = data.nom_addr
-          document.querySelector("input[name=contactName]").value = data.spvr_name
-          document.querySelector("input[name=contactRelation]").value = data.relatn_name
-          document.querySelector("input[name=contactTel]").value = data.spvr_tel
-          //document.querySelector("input[name=contactPhone]").value = data.class
-        }).catch((error) => { 
-          Swal.fire(error.response.data.msg)
-        }).finally(() =>{ mask.hide() })
+        api.get('/members/' + encodeURIComponent(uid) + '/school-profile').then(res => {
+          const data = res.data.data
+          setValue('name', data.chi_name)
+          setValue('birthday', data.birthday)
+          setValue('sex', data.sex)
+          setValue('age', data.age)
+          setValue('cardId', data.id_no)
+          setValue('dept', data.dept_name)
+          setValue('grade', data.degree)
+          setValue('class', data.class)
+          setValue('mobile', data.mobile)
+          setValue('tel', data.tel)
+          setValue('email', data.mail)
+          setValue('address', data.addr)
+          setValue('regaddress', data.nom_addr)
+          setValue('contactName', data.spvr_name)
+          setValue('contactRelation', data.relatn_name)
+          setValue('contactTel', data.spvr_tel)
+        }).catch((error) => {
+          Swal.fire(apiErrorMessage(error, '查無學生資料。'))
+        }).finally(() => { loading = false; mask.hide() })
       })
 
-      //編輯更新
-      if(document.querySelector('#btn-update') !== null) {
-        document.querySelector('#btn-update').addEventListener('click', e => {
-          let data = new FormData(document.querySelector('#BaseData'));
-          axios.put('/member',data).then((res) => {
-            Swal.fire(res.data.msg).then((result) => {
-              if(result.isConfirmed) {
-                document.querySelector('#BaseData').reset()
-                Swal.fire({
-                  title: '是否要轉至個案基本資料進行開案動作。',
-                  showCancelButton: true,
-                  confirmButtonText: '是',
-                  cancelButtonText: '否',
-                }).then((result) => {
-                  if (result.isConfirmed) {
-                    document.location = '/member/listview'
-                  } 
-                })
-              }
-            })
-          }).catch(error => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { mask.hide() })
+      const afterSave = (msg) => {
+        Swal.fire(msg).then(() => {
+          Swal.fire({
+            title: '是否要轉至個案基本資料進行開案動作。',
+            showCancelButton: true,
+            confirmButtonText: '是',
+            cancelButtonText: '否',
+          }).then((result) => {
+            if (result.isConfirmed) document.location = '/member/listview'
+            else location.reload()
+          })
         })
       }
-      //新增按鈕判斷
-      if(document.querySelector('#btn-create') !== null) {
-        document.querySelector('#btn-create').addEventListener('click', e => {
-          let data = new FormData(document.querySelector('#BaseData'));
-          axios.post('/member',data).then((res) => {
-            console.dir(res.data)
-            Swal.fire(res.data.msg).then((result) => {
-              if(result.isConfirmed) {
-                document.querySelector('#BaseData').reset()
-                Swal.fire({
-                  title: '是否要轉至個案基本資料進行開案動作。',
-                  showCancelButton: true,
-                  confirmButtonText: '是',
-                  cancelButtonText: '否',
-                }).then((result) => {
-                  if (result.isConfirmed) {
-                    document.location = '/member/listview'
-                  } 
-                })
-              }
-            })
-          }).catch(error => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { mask.hide() })
+
+      const save = (btn, request, msg) => {
+        if (loading) return
+        loading = true
+        btn.disabled = true
+        mask.show()
+        request().then(() => { afterSave(msg) })
+          .catch((error) => { Swal.fire(apiErrorMessage(error)) })
+          .finally(() => { loading = false; btn.disabled = false; mask.hide() })
+      }
+
+      //編輯更新
+      const btnUpdate = document.querySelector('#btn-update')
+      if (btnUpdate !== null) {
+        btnUpdate.addEventListener('click', () => {
+          save(btnUpdate, () => api.patch('/members/' + encodeURIComponent(originalUid), formToObject(form)), '更新檔案完成。')
+        })
+      }
+      //新增
+      const btnCreate = document.querySelector('#btn-create')
+      if (btnCreate !== null) {
+        btnCreate.addEventListener('click', () => {
+          save(btnCreate, () => api.post('/members', formToObject(form)), '建立基本檔案完成。')
         })
       }
     })

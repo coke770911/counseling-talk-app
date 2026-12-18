@@ -1,13 +1,193 @@
-# Nodejs v18 Express Framework
+# 諮商管理系統（counseling-talk-app）
 
-## 諮商管理系統
-- Nodejs v18
-- Express v4
-- Sequelize v6
-- SQL Server 2014
-- Bootstrap v5
+目前版本：1.2.0
+
+## 技術架構
+
+| 項目 | 版本／說明 |
+|---|---|
+| Node.js | 24 以上（`package.json` 的 `engines`） |
+| Web 框架 | Express 5 |
+| ORM | Sequelize 6 + tedious（SQL Server） |
+| 頁面 | Pug 伺服器端產生（之後改為 Vue，編譯後由同一個 port 提供） |
+| 前端程式庫 | Bootstrap 5、Tabulator、FullCalendar、SweetAlert2、axios |
+| 認證 | JWT（httpOnly cookie）+ 可撤銷的 refresh token，登入驗證走校內 REST API |
+| 型別 | JSDoc + `// @ts-check`，外部輸入用 zod 驗證，`npm run typecheck` 檢查 |
+| 測試 | `node:test` + 記憶體 SQLite（`sqlite3` 只在開發依賴） |
+
+正式機以 IIS 反向代理到 `http://localhost:8050`（見 `web.config`）。
+
+## 目錄結構
+
+```
+app.js                 Express 設定：靜態檔、/api/v1、頁面路由、錯誤處理
+bin/www                啟動 HTTP 伺服器
+lib/
+  auth/tokens.js       JWT 簽發驗證、refresh token 輪替與撤銷
+  auth/middleware.js   requireApiAuth / requirePageAuth / requireRole / CSRF 檢查
+  errors.js            ApiError 與常用錯誤
+  errorHandler.js      錯誤轉成 problem+json（API）或錯誤頁（頁面）
+  validate.js          zod 驗證與共用欄位
+  respond.js           統一成功回應 { data, meta }
+  roles.js             角色代碼
+  password.js          本機密碼雜湊
+  dbConfig.js          資料庫連線設定（讀 .env，程式與 sequelize-cli 共用）
+services/authApi.js    校內帳號密碼驗證 API
+routes/api/v1/         RESTful API（JSON）
+routes/*.js            頁面與 modal 片段（伺服器端產生）
+models/                Sequelize 模型；types.js 為 JSDoc 型別
+migrations/            資料庫異動
+views/                 Pug 樣板
+public/                靜態檔（vanilla.js 含 api、formToObject 等共用工具）
+test/                  API 測試
+```
+
+## 安裝與執行
+
+```powershell
+npm ci
+```
+
+1. 複製 `.env.example` 為 `.env`，填入 `AUTH_API_KEY`、`JWT_SECRET`（產生方式寫在 `.env.example`）。
+2. 在 `.env` 填入資料庫連線（`DB_HOST`、`DB_NAME`、`DB_USER`、`DB_PASSWORD` 等），設定由 `lib/dbConfig.js` 讀取，程式與 sequelize-cli 共用。
+3. 執行資料庫異動（見下方「資料庫異動」）。
+
+```powershell
+npm start
+```
+
+開發時（檔案變更自動重啟）：
+
+```powershell
+npm run dev
+```
+
+檢查型別與執行測試：
+
+```powershell
+npm run typecheck
+```
+
+```powershell
+npm test
+```
+
+
+### SQL Server 測試庫
+
+預設的 `npm test` 用記憶體 SQLite，速度快但測不到 SQL Server 專屬的行為（預存程序、篩選式唯一索引、交易鎖定）。要在 SQL Server 上跑同一套測試：
+
+1. DBA 在正式資料庫所在的 SQL Server 執行 [scripts/test-db/create-database.sql](scripts/test-db/create-database.sql)：建立空的 `Counseling_test`，並把程式使用的登入帳號設為 db_owner（先把檔內 `<DB_USER>` 換成實際帳號）。
+2. 建立結構：執行全部 migration，並從正式庫唯讀複製函式、檢視、預存程序（指向正式庫自身的名稱會改成測試庫，連結伺服器的教務資料照常讀取）。
+   ```powershell
+   npm run test:db:setup
+   ```
+3. 執行測試（每個測試檔開始時會清空測試庫全部資料表）：
+   ```powershell
+   npm run test:mssql
+   ```
+
+安全機制：測試庫名稱必須含 `test` 且不可等於 `DB_NAME`，清空前也會再檢查一次連線中的資料庫名稱。
+## 環境變數
+
+| 名稱 | 必填 | 說明 |
+|---|---|---|
+| `NODE_ENV` | | `development` / `production`；production 不印 SQL、登入 cookie 預設只走 HTTPS |
+| `PORT` | | 服務埠號，IIS 目前代理到 8050 |
+| `DB_HOST` | ✔ | 資料庫主機 |
+| `DB_PORT` | | 連接埠，預設 1433 |
+| `DB_NAME` | ✔ | 資料庫名稱 |
+| `DB_USER` | ✔ | 連線帳號 |
+| `DB_PASSWORD` | ✔ | 連線密碼 |
+| `DB_TIMEZONE` | | 時區，預設 `+08:00` |
+| `DB_ENCRYPT` | | 是否加密連線，預設 false |
+| `DB_TRUST_SERVER_CERTIFICATE` | | 加密連線且為自簽憑證時設 true |
+| `DB_LOGGING` | | 是否印出 SQL；未設定時 development 印、production 不印 |
+| `TEST_DB_NAME` | | SQL Server 測試庫名稱（預設 `Counseling_test`）；須含 test 且不可等於 `DB_NAME` |
+| `TEST_DB_HOST`、`TEST_DB_PORT`、`TEST_DB_USER`、`TEST_DB_PASSWORD` | | 測試庫連線；留空沿用 `DB_*` |
+| `SEQUELIZE_CONFIG` | | 測試用：改用指定的 JSON 設定檔 |
+| `AUTH_API_URL` | ✔ | 校內驗證 API 網址 |
+| `AUTH_API_KEY` | ✔ | 校內驗證 API 金鑰（`X-Auth-Key`） |
+| `AUTH_API_TIMEOUT_MS` | | 驗證 API 逾時，預設 8000 |
+| `JWT_SECRET` | ✔ | JWT 簽章金鑰，至少 32 字元，未設定時不會啟動 |
+| `COOKIE_SECURE` | | 登入 cookie 只走 HTTPS；未設定時 production 為 true。正式站若只有 HTTP 要設 `false` |
+
+## 登入與權杖
+
+- 登入：`POST /api/v1/auth/login`。先呼叫校內驗證 API；通過就以帳號比對本機使用者，沒通過則改比對本機密碼（本機專用帳號）。
+- 驗證服務故障時回 503「服務暫時無法使用」，不會當成密碼錯誤；帳號不存在、未開通、密碼錯誤都回同一訊息與 401，失敗回應時間至少 800ms。
+- Access token：JWT，15 分鐘，cookie `at`。Refresh token：隨機字串，7 天，cookie `rt`，資料庫只存 SHA-256 雜湊。兩者皆 `httpOnly`、`SameSite=Strict`。
+- Access token 過期時，伺服器會自動用 refresh token 換發（前端不用處理）；每次換發都輪替 refresh token，舊的在 30 秒寬限期後再被使用會視為外洩，整組撤銷。
+- 登出、改密碼、管理者停用帳號或調整權限時，該使用者的 refresh token 立即撤銷。
+- CSRF：API 的寫入類請求必須帶 `X-Requested-With: XMLHttpRequest`（`vanilla.js` 的 `api` 已自動帶上）。
+
+## API 規範（/api/v1）
+
+- 資源用複數名詞，id 放路徑；`GET` 讀取、`POST` 新增（201 + `Location`）、`PATCH` 部分更新、`DELETE` 刪除（204）。
+- 請求與回應皆為 JSON。成功：`{ "data": ..., "meta": { "total": 12 } }`；清單支援選填的 `page`、`pageSize`。
+- 失敗：`application/problem+json`（RFC 9457），例如：
+
+```json
+{ "type": "about:blank", "title": "資料驗證失敗", "status": 422, "errors": { "title": "必填" }, "instance": "/api/v1/rooms" }
+```
+
+| 狀態碼 | 意義 |
+|---|---|
+| 400 | 請求格式錯誤 |
+| 401 | 未登入或登入已逾時 |
+| 403 | 權限不足、缺少 `X-Requested-With` |
+| 404 | 找不到資料 |
+| 409 | 資料重複或狀態衝突 |
+| 422 | 欄位驗證失敗 |
+| 503 | 外部服務故障 |
+
+### 端點一覽
+
+| 資源 | 端點 | 權限 |
+|---|---|---|
+| 認證 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | login/logout 不需登入 |
+| 個人設定 | `GET/PATCH /me/preferences`、`PUT /me/password` | 本人 |
+| 參考資料 | `GET /lookups/levels`、`processes`、`identities`、`sources`、`close-items`、`themes?parentId=`、`staff` | 登入者（快取 5 分鐘） |
+| 空間 | `GET /rooms[?includeDisabled=true]`、`GET /rooms/:id`、`POST /rooms`、`PATCH/DELETE /rooms/:id` | 讀取：登入者；寫入與 includeDisabled：管理者 |
+| 行事曆 | `GET /events?start=&end=`、`GET /events/:id`、`POST /events`（`weekrepeat` 0～52）、`PATCH/DELETE /events/:id` | 改刪：管理者、個管員、建立者、被指派心理師 |
+| 個案 | `GET /cases?q=&status=open\|closed\|all`、`GET /cases/:id`、`POST /cases`、`PATCH /cases/:id`、`DELETE /cases/:id` | 依角色範圍；修改限管理者、個管員；刪除限管理者 |
+| 結案 | `GET/POST/PATCH /cases/:id/closure` | 依角色範圍；建立結案與個案改為已結案在同一交易 |
+| 晤談紀錄 | `GET /talk-records?q=`、`GET /talk-records/:id`、`GET/POST /cases/:caseId/talk-records`、`PATCH/DELETE /talk-records/:id` | 新增：管理者、該個案個管員與心理師；改刪：輸入者本人或管理者 |
+| 基本資料 | `GET /members?q=`、`GET /members/:uid`、`POST /members`、`PATCH /members/:uid`、`GET /members/:uid/school-profile` | 登入者；不提供刪除（405） |
+| 使用者 | `GET /users`、`GET /users/roles`、`GET /users/:id`、`POST /users`、`PATCH /users/:id` | 管理者；不可停用自己或拿掉自己的管理者權限 |
+| 報表 | `GET /reports/dept-talk-counts?from=&to=` | 登入者 |
+| 報表 | `GET /reports/talk-records?from=&to=`、`/reports/cases?from=&to=`、`/reports/psy-leaves?semester=` | 管理者 |
+
+（以上路徑皆以 `/api/v1` 開頭）
+
+## 角色
+
+| 代碼 | 名稱（依程式行為） | 範圍 |
+|---|---|---|
+| 1 | 管理者 | 全部資料、系統設定、完整報表 |
+| 2 | 個管員 | 自己管理的個案 |
+| 3 | 心理師 | 指派給自己且未結案的個案 |
+| 4 | 實習心理師 | 同心理師 |
+
+## 資料庫異動
+
+本次新增三個 migration：
+
+| 檔案 | 內容 |
+|---|---|
+| `20261219000001-add-token-version-to-user-data.js` | `UserData.tokenVersion` |
+| `20261219000002-create-refresh-token.js` | `RefreshTokens` 資料表 |
+| `20261219000003-add-unique-indexes.js` | 唯一索引（防重複建立）。**執行前請先用檔案內的檢查 SQL 確認既有資料沒有重複** |
+
+```powershell
+npx sequelize-cli db:migrate --env production
+```
+
+`.sequelizerc` 已指定讀取 `lib/dbConfig.js`，連線一樣來自 `.env`。
 
 ## 更新日誌
+
 - 20200929 第一版初始化
-- 20230320 換語言由PHP改成Nodejs
+- 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261219 升級 Node.js 24、Express 5；登入改用校內 REST API；session 改為 JWT；API 改為 RESTful（/api/v1）；修正非同步與 ORM 用法；加入 JSDoc 型別檢查與 API 測試

@@ -8,13 +8,14 @@
         form(action="#" id="formData")
           .mb-3
             label.form-label 新密碼
-            input.form-control(type="password" name="password" id="password" maxlength="20" autocomplete="off")
+            input.form-control(type="password" name="password" id="password" maxlength="100" autocomplete="new-password")
+            .form-text 至少 8 個字元。修改後其他裝置的登入會失效。
           .mb-3
             label.form-label 再次輸入新密碼
-            input.form-control(type="password" name="repassword" id="repassword" maxlength="20" autocomplete="off")
+            input.form-control(type="password" name="confirmPassword" id="confirmPassword" maxlength="100" autocomplete="new-password")
       .modal-footer
-        buttin.btn.btn-success(type="button" id="btn_process" data-btn-type="edit") 修改
-        buttin.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
+        button.btn.btn-success(type="button" id="btn_process") 修改
+        button.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
   script.
     (function(){
       let ModalElement = document.getElementsByClassName("modal")[0]
@@ -23,9 +24,10 @@
         ModalElement.parentElement.parentElement.removeChild(ModalElement.parentNode) 
       })
       modalMethod.show()
-      //新增與修改
-      document.getElementById('btn_process').addEventListener('click', (e) => {
-        let data = new FormData(document.getElementById('formData'));
+      let loading = false
+      document.getElementById('btn_process').addEventListener('click', () => {
+        if (loading) return
+        const data = formToObject(document.getElementById('formData'))
         Swal.fire({
           text: '是否要修改密碼？',
           icon: 'warning',
@@ -35,18 +37,14 @@
           confirmButtonText: '確定',
           cancelButtonText: '取消',
         }).then((result) => {
-          if (result.isConfirmed) {
-            mask.show()
-            axios.put('/users/pwd',data).then((res) => {
-              Swal.fire(res.data.msg).then((result) => {
-                if(result.isConfirmed) {
-                  location.reload()
-                }
-              })
-            })
-            .catch((error) => { Swal.fire(error.response.data.msg) })
-            .finally(() => {mask.hide()})
-          }
-        })     
-      });
+          if (!result.isConfirmed) return
+          loading = true
+          mask.show()
+          api.put('/me/password', data).then(() => {
+            Swal.fire('密碼已修改').then(() => location.reload())
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error))
+          }).finally(() => { loading = false; mask.hide() })
+        })
+      })
     })()

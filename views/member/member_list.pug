@@ -12,20 +12,18 @@ block content
           li.breadcrumb-item.active 基本資料清單
     .row
       .col-4
-        .input-group.mb-3
+        form#searchForm.input-group.mb-3
           span.input-group-text(id="inputGroup-memberUid") 關鍵字
-          input.form-control(type="text" placeholder="輸入學號或姓名" aria-label="輸入學號或姓名" aria-describedby="btn-search" name="txt-search" id="txt-search")
-          button.btn.btn-outline-secondary(type="button" id="btn-search") 搜尋
+          input.form-control(type="text" placeholder="輸入學號或姓名" aria-label="輸入學號或姓名" aria-describedby="btn-search" name="txt-search" id="txt-search" maxlength="50")
+          button.btn.btn-outline-secondary(type="submit" id="btn-search") 搜尋
       .col-8.text-end
         a.btn.btn-outline-primary.mx-1(href="/member/view/new") 新增基本資料
     table.table#maintable
   script.
     document.addEventListener('DOMContentLoaded', function() {
       const table = new Tabulator("#maintable", {
+        ...tabulatorApi('/members'),
         layout: "fitDataFill",
-        ajaxURL: "/member",
-        ajaxConfig: "get",
-        ajaxContentType: "json",
         minHeight: 768,
         maxHeight : "100%",
         placeholder: "尚無資料",
@@ -56,49 +54,46 @@ block content
         ],
       })
 
-      //建立預約
+      //建立個案紀錄（modal 樣板由 /case/view 提供）
       document.getElementsByTagName("body")[0].addEventListener('click', function (event) {
-        let target = event.target
-        if(!target.getAttribute("class")) { return }
-        if(target.getAttribute("class").indexOf("btn-CreatCase") !== -1) {
-          if(target.getAttribute("data-memberId")) {
-            let memberId = target.getAttribute("data-memberId");
-            Swal.fire({
-              title: '是否建立個案紀錄。',
-              showCancelButton: true,
-              confirmButtonText: '確認',
-              cancelButtonText: '取消',
-            }).then((result) => {
-              if (result.isConfirmed) {
-                axios.get('/case/view',{ params: { id: 0,memberId: memberId } }).then(res => {
-                  let LoadHTML = document.createElement("div")
-                  LoadHTML.innerHTML = res.data
-                  Array.from(LoadHTML.querySelectorAll('script')).forEach(element => {
-                    let $script = document.createElement('script');
-                    $script.text = element.text
-                    LoadHTML.appendChild($script)
-                  })
-                  document.querySelector('body').prepend(LoadHTML)
-                }).catch((error) => { 
-                  Swal.fire(error.response.data.msg)
-                }).finally(() =>{
-                  mask.hide()
-                })
-              } 
+        const target = event.target
+        if (!target.classList || !target.classList.contains('btn-CreatCase')) return
+        const memberId = target.getAttribute("data-memberId")
+        if (!memberId) return
+        Swal.fire({
+          title: '是否建立個案紀錄。',
+          showCancelButton: true,
+          confirmButtonText: '確認',
+          cancelButtonText: '取消',
+        }).then((result) => {
+          if (!result.isConfirmed) return
+          mask.show()
+          axios.get('/case/view', { params: { id: 0, memberId: memberId } }).then(res => {
+            const LoadHTML = document.createElement("div")
+            LoadHTML.innerHTML = res.data
+            Array.from(LoadHTML.querySelectorAll('script')).forEach(element => {
+              const $script = document.createElement('script')
+              $script.text = element.text
+              LoadHTML.appendChild($script)
             })
-          }
-        }
+            document.querySelector('body').prepend(LoadHTML)
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error, '無法開啟建立個案畫面。'))
+          }).finally(() => { mask.hide() })
+        })
       })
 
-      document.querySelector('#btn-search').addEventListener('click',(e) => {
+      //搜尋（Enter 只由 form submit 處理）
+      let searching = false
+      document.querySelector('#searchForm').addEventListener('submit', (e) => {
+        e.preventDefault()
+        if (searching) return
+        searching = true
         mask.show()
-        axios.get('/member/'+document.querySelector('#txt-search').value)
-        .then((res) => { 
-          table.setData(res.data);
-        }).catch((error) => { 
-          Swal.fire(error.response.data.msg)
-        }).finally(() => { 
-          mask.hide()
-        })
+        const q = document.querySelector('#txt-search').value.trim()
+        api.get('/members', { params: q === '' ? {} : { q: q } })
+          .then((res) => { table.setData(res.data.data) })
+          .catch((error) => { Swal.fire(apiErrorMessage(error)) })
+          .finally(() => { searching = false; mask.hide() })
       })
     })

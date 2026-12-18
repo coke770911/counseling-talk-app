@@ -11,8 +11,8 @@ module.exports = (sequelize, DataTypes) => {
      */
     static associate(models) {
       //define association here
-      Room.hasOne(models.Calendar)
-      models.Calendar.belongsTo(Room)
+      Room.hasOne(models.Calendar, { foreignKey: 'roomId' })
+      models.Calendar.belongsTo(Room, { foreignKey: 'roomId' })
     }
   }
   Room.init({

@@ -16,8 +16,6 @@ block content
           h3 亞東科技大學諮商中心諮商服務結案紀錄表          
       .row.mb-1.text-left
         .col-4
-          input(type="hidden" name="CaseId" value=CloseRecordData.caseId)
-          input(type="hidden" name="CloseId" value=CloseRecordData.id)
           label 學號：#{CaseRecordData.memberUid}
         .col-8
           label 系級：#{CaseRecordData.memberDeptFull}
@@ -116,49 +114,50 @@ block content
           #futureAdvice.w-100.border.px-1.mb-1.d-print-block.d-none(style="white-space: pre-wrap;") #{CloseRecordData.futureAdvice}
       .row.mb-2.mt-2
         .col-12.text-end
-          button.btn.btn-success.mx-1.d-print-none(type="button" id="btn-create-closerecord") 送出結案紀錄
+          button.btn.btn-success.mx-1.d-print-none(type="button" id="btn-create-closerecord") #{CloseRecordData.id === 0 ? '送出結案紀錄' : '修改結案紀錄'}
           button.btn.btn-outline-info.mx-1.d-print-none(type="button" onclick="window.print()")
             i.bi.bi-printer 
             | 列印
   script.
     document.addEventListener('DOMContentLoaded', function() {
-      document.querySelector('[name="evaluationAnalysis"]').addEventListener('keyup',(e) => {
-        document.querySelector('#evaluationAnalysis').innerHTML = document.querySelector('[name="evaluationAnalysis"]').value
-      })
+      const caseId = !{JSON.stringify(CloseRecordData.caseId)}
+      const isNew = !{JSON.stringify(CloseRecordData.id === 0)}
 
-      document.querySelector('[name="targetAchievement"]').addEventListener('keyup',(e) => {
-        document.querySelector('#targetAchievement').innerHTML = document.querySelector('[name="targetAchievement"]').value
-      })
-
-      document.querySelector('[name="processed"]').addEventListener('keyup',(e) => {
-        document.querySelector('#processed').innerHTML = document.querySelector('[name="processed"]').value
-      })
-
-      document.querySelector('[name="futureAdvice"]').addEventListener('keyup',(e) => {
-        document.querySelector('#futureAdvice').innerHTML = document.querySelector('[name="futureAdvice"]').value
-      })
-
-      document.querySelector('#CloseData').addEventListener('submit', e => { 
-        e.preventDefault() 
-      })
-
-      if(document.querySelector('#btn-create-closerecord') !== null) { 
-        document.querySelector('#btn-create-closerecord').addEventListener('click',(e) => {
-          mask.show()
-          let data = new FormData(document.querySelector('#CloseData'));
-          axios.post('/close',data).then((res) => { 
-            mask.hide()
-            Swal.fire(res.data.msg).then(() => {
-              location.href = '/case/listview'
-            })  
-          }).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { 
-            mask.hide()
-          })
+      // 列印用的文字區塊與輸入框同步（用 textContent，避免把輸入內容當成 HTML）
+      ;['evaluationAnalysis', 'targetAchievement', 'processed', 'futureAdvice'].forEach((name) => {
+        const input = document.querySelector('[name="' + name + '"]')
+        input.addEventListener('input', () => {
+          document.querySelector('#' + name).textContent = input.value
         })
-      }
+      })
+
+      document.querySelector('#CloseData').addEventListener('submit', e => {
+        e.preventDefault()
+      })
+
+      let loading = false
+      document.querySelector('#btn-create-closerecord').addEventListener('click', () => {
+        if (loading) return
+        const form = formToObject(document.querySelector('#CloseData'))
+        const data = {
+          closeReason: form.closeReason,
+          themes: form.Theme === undefined ? [] : [].concat(form.Theme),
+          evaluationAnalysis: form.evaluationAnalysis,
+          targetAchievement: form.targetAchievement,
+          processed: form.processed,
+          futureAdvice: form.futureAdvice,
+        }
+        loading = true
+        mask.show()
+        const url = '/cases/' + caseId + '/closure'
+        const req = isNew ? api.post(url, data) : api.patch(url, data)
+        req.then(() => {
+          mask.hide()
+          Swal.fire(isNew ? '建立結案紀錄已完成。' : '結案紀錄已修改。').then(() => {
+            location.href = '/case/listview'
+          })
+        }).catch((error) => {
+          Swal.fire(apiErrorMessage(error))
+        }).finally(() => { loading = false; mask.hide() })
+      })
     })
-
-
-

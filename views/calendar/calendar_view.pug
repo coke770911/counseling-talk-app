@@ -12,6 +12,17 @@ block content
   script(src="/javascripts/fullcalendar-ext/packages/core/locales-all.global.min.js")
   script.
     let eventCalendar
+    // 載入遠端 modal 樣板並執行其中的 script
+    function loadModalHtml (html) {
+      const LoadHTML = document.createElement('div')
+      LoadHTML.innerHTML = html
+      Array.from(LoadHTML.querySelectorAll('script')).forEach(element => {
+        const $script = document.createElement('script')
+        $script.text = element.text
+        LoadHTML.appendChild($script)
+      })
+      document.querySelector('body').prepend(LoadHTML)
+    }
     document.addEventListener('DOMContentLoaded', function() {
       const calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
         headerToolbar: {
@@ -45,67 +56,60 @@ block content
         },
         select: arg => {
           mask.show()
-          let data = new FormData()
-          data.append('id', '0')
-          data.append('start', arg.start)
-          data.append('end', arg.end)
-          data.append('allDay', arg.allDay)
-          data.append('resourceId', arg.resource ? arg.resource.id : 0 )
-          
-          axios.post('/calendar/detailed',data).then(res => {
-            let LoadHTML = document.createElement('div')
-            LoadHTML.innerHTML = res.data
-            Array.from(LoadHTML.querySelectorAll('script')).forEach(element => {
-              let $script = document.createElement('script');
-              $script.text = element.text
-              LoadHTML.appendChild($script)
-            })
-            document.querySelector('body').prepend(LoadHTML)
-          }).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() =>{
+          const params = {
+            start: arg.start.toISOString(),
+            end: arg.end.toISOString(),
+            allDay: arg.allDay,
+            resourceId: arg.resource ? arg.resource.id : 0,
+          }
+          axios.get('/calendar/detailed', { params }).then(res => {
+            loadModalHtml(res.data)
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error, '樣板發生錯誤。'))
+          }).finally(() => {
             calendar.unselect()
             mask.hide()
           })
         },
         eventClick: arg => {
           mask.show()
-          axios.get('/calendar/info/'+arg.event.id).then(res => {
-            let LoadHTML = document.createElement("div")
-            LoadHTML.innerHTML = res.data
-            Array.from(LoadHTML.querySelectorAll('script')).forEach(element => {
-              let $script = document.createElement('script');
-              $script.text = element.text
-              LoadHTML.appendChild($script)
-            })
-            document.querySelector('body').prepend(LoadHTML)
-          }).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() =>{
+          axios.get('/calendar/info/' + arg.event.id).then(res => {
+            loadModalHtml(res.data)
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error, '樣板發生錯誤。'))
+          }).finally(() => {
             mask.hide()
           })
         },
         eventDidMount: function(info) {
           // 設置 `title` 屬性為事件的詳細描述
-          info.el.setAttribute('title', info.event.extendedProps.description || info.event.title);
+          info.el.setAttribute('title', info.event.extendedProps.content || info.event.title);
         },
+        // 拖拉移動事件；失敗時還原位置
         eventChange: (arg) => {
           mask.show()
-          let data = new FormData()
-          data.append('id', arg.event.id)
-          data.append('start', arg.event.start)
-          data.append('end', arg.event.end)
-          data.append('allDay', arg.event.allDay)
-          data.append('resourceId', arg.event.getResources()[0] === null ? 0 : arg.event.getResources()[0].id)    
-          axios.put('/calendar',data).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() =>{
+          const resources = arg.event.getResources()
+          const data = {
+            start: arg.event.start ? arg.event.start.toISOString() : null,
+            end: arg.event.end ? arg.event.end.toISOString() : null,
+            allDay: arg.event.allDay,
+            resourceId: resources.length > 0 && resources[0] ? Number(resources[0].id) : null,
+          }
+          api.patch('/events/' + arg.event.id, data).catch((error) => {
+            arg.revert()
+            Swal.fire(apiErrorMessage(error))
+          }).finally(() => {
             mask.hide()
           })
         },
         resourceAreaHeaderContent: '空間名稱',
-        resources: '/room',
-        events: '/calendar',
+        resources: (info, success, failure) => {
+          api.get('/rooms').then(res => success(res.data.data)).catch(failure)
+        },
+        events: (info, success, failure) => {
+          api.get('/events', { params: { start: info.start.toISOString(), end: info.end.toISOString() } })
+            .then(res => success(res.data.data)).catch(failure)
+        },
       });
       calendar.render()
       eventCalendar = calendar

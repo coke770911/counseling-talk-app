@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true
+  },
+  "include": ["app.js", "bin/**/*.js", "lib/**/*.js", "routes/**/*.js", "services/**/*.js", "scripts/**/*.js", "models/types.js"],
+  "exclude": ["node_modules", "public", "frontend"]
+}

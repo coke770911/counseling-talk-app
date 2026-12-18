@@ -8,11 +8,11 @@ block content
         .col-auto
           label.col-form-label 開始時間：      
         .col-auto
-          input(type="date" id="startTime" class="form-control" name="sdate" required)
+          input(type="date" id="startTime" class="form-control" name="from" required)
         .col-auto
           label.col-form-label 結束時間：
         .col-auto
-          input(type="date" id="endTime" class="form-control" name="edate" required)
+          input(type="date" id="endTime" class="form-control" name="to" required)
         .col-auto
           button(type="button" class="btn btn-primary" id="btn_search") 查詢
         .col-auto
@@ -42,20 +42,17 @@ block content
           ],
       });
 
-      document.querySelector('#btn_search').addEventListener('click', e => {
-        let data = new FormData(document.querySelector('#search_date'));
-        axios.post('/report/data1',data).then((res) => {
-          let tableData = res.data;
-          if (!Array.isArray(tableData)) {
-            Swal.fire("伺服器回傳的資料格式有誤");
-            console.error("Expected an array, but received:", tableData);
-            return;
-          }
-          report_table.setData(tableData);
-        }).catch(error => { 
-          //Swal.fire(error.response.data.msg)
-          console.dir(error)
-        }).finally(() => { mask.hide() })
+      let loading = false
+      document.querySelector('#btn_search').addEventListener('click', () => {
+        if (loading) return
+        const params = formToObject(document.querySelector('#search_date'))
+        loading = true
+        mask.show()
+        api.get('/reports/dept-talk-counts', { params }).then((res) => {
+          report_table.setData(res.data.data)
+        }).catch((error) => {
+          Swal.fire(apiErrorMessage(error))
+        }).finally(() => { loading = false; mask.hide() })
       })
 
       document.querySelector('#btn_download').addEventListener('click', e => {

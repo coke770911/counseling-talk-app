@@ -1,0 +1,9 @@
+// sequelize-cli 設定：資料庫連線改從 .env 讀取（lib/dbConfig.js）
+const path = require('node:path')
+
+module.exports = {
+  config: path.resolve(__dirname, 'lib', 'dbConfig.js'),
+  'models-path': path.resolve(__dirname, 'models'),
+  'migrations-path': path.resolve(__dirname, 'migrations'),
+  'seeders-path': path.resolve(__dirname, 'seeders')
+}

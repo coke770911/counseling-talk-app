@@ -1,0 +1,119 @@
+// @ts-check
+'use strict'
+
+/**
+ * /api/v1/auth：登入、登出、目前登入者
+ */
+
+const express = require('express')
+const { legacyHash } = require('../../../lib/password')
+const db = require('../../../models')
+const { verifyCredentials } = require('../../../services/authApi')
+const tokens = require('../../../lib/auth/tokens')
+const { requireApiAuth, getPrincipal } = require('../../../lib/auth/middleware')
+const { ApiError } = require('../../../lib/errors')
+const { ok, noContent } = require('../../../lib/respond')
+const { z, parse } = require('../../../lib/validate')
+
+const router = express.Router()
+
+/** 登入失敗回應的最短時間（毫秒），讓各種失敗情況的回應時間一致，避免帳號列舉 */
+const LOGIN_FAIL_MIN_MS = 800
+/** 帳號或密碼錯誤時的統一訊息（帳號不存在、未開通、密碼錯誤都用同一句） */
+const MSG_INVALID = '帳號或密碼錯誤，或尚未開通帳號。'
+/** 驗證服務故障時的訊息（不可當成密碼錯誤） */
+const MSG_UNAVAILABLE = '登入服務暫時無法使用，請稍後再試。'
+
+const LoginBody = z.object({
+  account: z.string().trim().max(50).default(''),
+  password: z.string().max(200).default('')
+})
+
+/**
+ * 等待到指定的最短經過時間
+ * @param {number} startedAt
+ * @param {number} minMs
+ * @returns {Promise<void>}
+ */
+async function waitAtLeast (startedAt, minMs) {
+  const remain = minMs - (Date.now() - startedAt)
+  if (remain > 0) await new Promise(resolve => setTimeout(resolve, remain))
+}
+
+/**
+ * 依條件查詢啟用中的使用者（含職稱）
+ * @param {import('sequelize').WhereOptions<import('../../../models/types').UserDataAttrs>} where
+ */
+async function findActiveUser (where) {
+  return db.UserData.findOne({ include: db.UserAuth, where: { isDisabled: false, ...where } })
+}
+
+/**
+ * 回傳給前端的登入者資訊
+ * @param {import('../../../lib/auth/tokens').Principal} p
+ */
+function publicUser (p) {
+  return { id: p.id, account: p.account, username: p.username, titleName: p.titleName, role: p.role }
+}
+
+// 登入
+router.post('/login', async (req, res) => {
+  const startedAt = Date.now()
+  /**
+   * @param {number} status
+   * @param {string} detail
+   * @returns {Promise<never>}
+   */
+  const fail = async (status, detail) => {
+    await waitAtLeast(startedAt, LOGIN_FAIL_MIN_MS)
+    throw new ApiError(status, status === 401 ? '登入失敗' : '服務暫時無法使用', { detail })
+  }
+
+  const body = LoginBody.safeParse(req.body ?? {})
+  const account = body.success ? body.data.account : ''
+  const password = body.success ? body.data.password : ''
+  if (account === '' || password === '') return fail(401, MSG_INVALID)
+
+  let user
+  let authStatus
+  try {
+    // 1. 校內驗證 API
+    const authResult = await verifyCredentials(account, password)
+    authStatus = authResult
+    // 2. API 通過只比對帳號；否則改用本機密碼（本機專用帳號）
+    user = authResult.status === 'success'
+      ? await findActiveUser({ account })
+      : await findActiveUser({ account, password: legacyHash(password) })
+  } catch (err) {
+    console.error('[login] 登入處理發生錯誤', err)
+    return fail(503, MSG_UNAVAILABLE)
+  }
+
+  if (user === null) {
+    if (authStatus.status === 'unavailable') {
+      console.error(`[login] 驗證服務無法使用：${authStatus.reason}`)
+      return fail(503, MSG_UNAVAILABLE)
+    }
+    return fail(401, MSG_INVALID)
+  }
+
+  const principal = await tokens.issueLoginTokens(res, user.get({ plain: true }), req.get('user-agent'))
+  ok(res, publicUser(principal))
+})
+
+// 登出：撤銷 refresh token、清除 cookie（未登入也回 204）
+router.post('/logout', async (req, res) => {
+  /** @type {Record<string, unknown>} */
+  const cookies = req.cookies ?? {}
+  const rt = cookies[tokens.COOKIE_REFRESH]
+  if (typeof rt === 'string' && rt !== '') await tokens.revokeRefreshFamily(rt)
+  tokens.clearAuthCookies(res)
+  noContent(res)
+})
+
+// 目前登入者
+router.get('/me', requireApiAuth, (req, res) => {
+  ok(res, publicUser(getPrincipal(res)))
+})
+
+module.exports = router

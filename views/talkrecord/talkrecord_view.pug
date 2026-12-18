@@ -1,6 +1,7 @@
 extends ../layout
   
 block content
+  - const m = CaseRecordData.refMember || {}
   .container
     .row.d-print-none
       .col
@@ -16,9 +17,6 @@ block content
           h3 亞東科技大學諮商中心諮商服務紀錄表          
       .row.mb-1.text-left
         .col-4
-          input(type="hidden" name="CaseId" value=CaseRecordData.id)
-          input(type="hidden" name="TalkId" value=TalkRecordData.id)
-          input(type="hidden" name="CalendarId" value=CalendarId)
           label 學號：#{CaseRecordData.memberUid}
         .col-8
           label 系級：#{CaseRecordData.memberDeptFull}
@@ -30,14 +28,14 @@ block content
           input(type="datetime-local" name="keyinDate" value=TalkRecordData.keyinDate)   
       .row.mb-1.text-left
         .col-4
-          label 個案來源：#{CaseRecordData.refSource.content} 
+          label 個案來源：#{CaseRecordData.refSource ? CaseRecordData.refSource.content : ''}
         .col-4
-          label 個管員：#{CaseRecordData.refcaseManage.username}
+          label 個管員：#{CaseRecordData.refcaseManage ? CaseRecordData.refcaseManage.username : '無'}
         .col-4
           label 會談心理師：#{CaseRecordData.refcaseAssign ? CaseRecordData.refcaseAssign.username : '無'}
       .row.mb-1.text-left
         .col-4
-          label 身份：#{CaseRecordData.refIdentity.content}
+          label 身份：#{CaseRecordData.refIdentity ? CaseRecordData.refIdentity.content : ''}
         .col-4
           label(for="refProcessesId") 處理方式：
           select(name="refProcessesId" id="refProcessesId" title="處理方式")
@@ -62,66 +60,66 @@ block content
             .accordion-body
               .row 
                 .col-12.col-md-4
-                  label.form-label 學生學號：#{CaseRecordData.refMember.uid}
+                  label.form-label 學生學號：#{m.uid}
                 .col-12.col-md-4
-                  label.form-label 學生姓名：#{CaseRecordData.refMember.name}
+                  label.form-label 學生姓名：#{m.name}
                 .col-12.col-md-4
-                  label.form-label 出生年月日：#{CaseRecordData.refMember.birthday}
+                  label.form-label 出生年月日：#{m.birthday}
               .row.my-2
                 .col-12.col-md-4
-                  label.form-label 性別：#{CaseRecordData.refMember.sex}
+                  label.form-label 性別：#{m.sex}
                 .col-12.col-md-4
-                  label.form-label 年齡：#{CaseRecordData.refMember.age}
+                  label.form-label 年齡：#{m.age}
                 .col-12.col-md-4
                   label.form-label.me-2.mt-2 婚姻狀況：
                   .form-check.form-check-inline
-                    if CaseRecordData.refMember.marry
+                    if m.marry
                       input(class="form-check-input" type="radio" name="marry" value="0" disabled)
                     else 
                       input(class="form-check-input" type="radio" name="marry" value="0" checked="checked")
                     label.form-check-label 未婚
                   .form-check.form-check-inline
-                    if CaseRecordData.refMember.marry
+                    if m.marry
                       input(class="form-check-input" type="radio" name="marry" value="1" checked="checked")
                     else 
                       input(class="form-check-input" type="radio" name="marry" value="1" disabled)
                     label.form-check-label 已婚
               .row.mb-1
                 .col-12.col-md-6
-                  label.form-label 行動電話：#{CaseRecordData.refMember.mobile}
+                  label.form-label 行動電話：#{m.mobile}
                 .col-12.col-md-6
-                  label.form-label 市內電話：#{CaseRecordData.refMember.tel}
+                  label.form-label 市內電話：#{m.tel}
               .row.mb-1
                 .col-12.col-md-6
-                  label.form-label E-Mail：#{CaseRecordData.refMember.email}
+                  label.form-label E-Mail：#{m.email}
                 .col-12.col-md-6
                   label.form-label.me-2.mt-2 聯絡時是否可以表明輔導中心：
                   .form-check.form-check-inline
-                    if CaseRecordData.refMember.isContact
+                    if m.isContact
                       input.form-check-input(type="radio" name="isContact" value="1" checked="checked")
                     else 
                       input.form-check-input(type="radio" name="isContact" value="1")
                     label.form-check-label 是
                   .form-check.form-check-inline
-                    if CaseRecordData.refMember.isContact
+                    if m.isContact
                       input.form-check-input(type="radio" name="isContact" value="0")
                     else
                       input.form-check-input(type="radio" name="isContact" value="0" checked="checked")
                     label.form-check-label 否
               .row.mb-1
                 .col-12.col-md-6
-                  label.form-label 住宿地址：#{CaseRecordData.refMember.address}
+                  label.form-label 住宿地址：#{m.address}
                 .col-12.col-md-6
-                  label.form-label 戶籍地址：#{CaseRecordData.refMember.regaddress}
+                  label.form-label 戶籍地址：#{m.regaddress}
               .row.mb-5
                 .col-6.col-md-3
-                  label.form-label 緊急聯絡人：#{CaseRecordData.refMember.contactName}
+                  label.form-label 緊急聯絡人：#{m.contactName}
                 .col-6.col-md-3
-                  label.form-label 關係：#{CaseRecordData.refMember.contactRelation}
+                  label.form-label 關係：#{m.contactRelation}
                 .col-6.col-md-3
-                  label.form-label 緊急連絡人電話：#{CaseRecordData.refMember.contactTel}
+                  label.form-label 緊急連絡人電話：#{m.contactTel}
                 .col-6.col-md-3
-                  label.form-label 緊急連絡人手機：#{CaseRecordData.refMember.contactPhone}
+                  label.form-label 緊急連絡人手機：#{m.contactPhone}
       hr
       .row.mb-1
         .col
@@ -134,9 +132,9 @@ block content
               .col-12 
                 .form-check
                   if TalkRecordData.refTheme.indexOf(value.id.toString()) !== -1
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id checked="checked")
+                    input.form-check-input(type="checkbox" name="themes" value=value.id checked="checked")
                   else 
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id )
+                    input.form-check-input(type="checkbox" name="themes" value=value.id )
                   label.form-check-label #{value.content}
         .col-3
           label 【人際關係】
@@ -145,9 +143,9 @@ block content
               .col-12 
                 .form-check
                   if TalkRecordData.refTheme.indexOf(value.id.toString()) !== -1
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id checked="checked")
+                    input.form-check-input(type="checkbox" name="themes" value=value.id checked="checked")
                   else 
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id )
+                    input.form-check-input(type="checkbox" name="themes" value=value.id )
                   label.form-check-label #{value.content}
         .col-3
           label 【學校適應】
@@ -156,9 +154,9 @@ block content
               .col-12 
                 .form-check
                   if TalkRecordData.refTheme.indexOf(value.id.toString()) !== -1
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id checked="checked")
+                    input.form-check-input(type="checkbox" name="themes" value=value.id checked="checked")
                   else 
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id )
+                    input.form-check-input(type="checkbox" name="themes" value=value.id )
                   label.form-check-label #{value.content}
         .col-3
           label 【前程規劃】
@@ -167,9 +165,9 @@ block content
               .col-12
                 .form-check
                   if TalkRecordData.refTheme.indexOf(value.id.toString()) !== -1
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id checked="checked")
+                    input.form-check-input(type="checkbox" name="themes" value=value.id checked="checked")
                   else 
-                    input.form-check-input(type="checkbox" name="Theme" value=value.id )
+                    input.form-check-input(type="checkbox" name="themes" value=value.id )
                   label.form-check-label #{value.content}
       .row.mb-1
         .col
@@ -187,7 +185,7 @@ block content
           #processPlan.w-100.border.px-1.mb-1.d-print-block.d-none(style="white-space: pre-wrap;") #{TalkRecordData.processPlan}
       .row.mb-2.mt-2
         .col-12.text-end
-          if CaseRecordData.isClose === false && TalkRecordData.id !== 0 && TalkRecordData.keyinUser === user.account
+          if canEdit
             button.btn.btn-success.mx-1.d-print-none(type="button" id="btn-edit-talkrecord") 修改晤談紀錄
           if TalkRecordData.id === 0
             button.btn.btn-success.mx-1.d-print-none(type="button" id="btn-create-talkrecord") 送出晤談紀錄
@@ -197,49 +195,56 @@ block content
               | 列印
   script.
     document.addEventListener('DOMContentLoaded', function() {
-      document.querySelector('[name="talkContent"]').addEventListener('keyup',(e) => {
-        document.querySelector('#talkContent').innerHTML = document.querySelector('[name="talkContent"]').value
+      const caseId = !{JSON.stringify(CaseRecordData.id)}
+      const talkId = !{JSON.stringify(TalkRecordData.id)}
+
+      // 列印用的唯讀內容（用 textContent，避免把輸入內容當成 HTML）
+      document.querySelector('[name="talkContent"]').addEventListener('input', () => {
+        document.querySelector('#talkContent').textContent = document.querySelector('[name="talkContent"]').value
+      })
+      document.querySelector('[name="processPlan"]').addEventListener('input', () => {
+        document.querySelector('#processPlan').textContent = document.querySelector('[name="processPlan"]').value
       })
 
-      document.querySelector('[name="processPlan"]').addEventListener('keyup',(e) => {
-        document.querySelector('#processPlan').innerHTML = document.querySelector('[name="processPlan"]').value
-      })
-    
-      document.querySelector('#TalkData').addEventListener('submit', e => { 
-        e.preventDefault() 
-      })
+      document.querySelector('#TalkData').addEventListener('submit', e => { e.preventDefault() })
 
-      if(document.querySelector('#btn-create-talkrecord') !== null) { 
-        document.querySelector('#btn-create-talkrecord').addEventListener('click',(e) => {
-          mask.show()
-          let data = new FormData(document.querySelector('#TalkData'));
-          axios.post('/talk',data).then((res) => { 
-            mask.hide()
-            Swal.fire(res.data.msg).then(() => {
-              location.href = '/talk/listview'
-            })  
-          }).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { 
-            mask.hide()
-          })
+      /** 收集表單資料（主題為已勾選的 id 陣列） */
+      const collect = () => {
+        const form = document.querySelector('#TalkData')
+        return {
+          keyinDate: form.querySelector('[name="keyinDate"]').value,
+          refProcessesId: form.querySelector('[name="refProcessesId"]').value,
+          refLevelId: form.querySelector('[name="refLevelId"]').value,
+          themes: Array.from(form.querySelectorAll('[name="themes"]:checked')).map(el => el.value),
+          talkContent: form.querySelector('[name="talkContent"]').value,
+          processPlan: form.querySelector('[name="processPlan"]').value,
+        }
+      }
+
+      let loading = false
+      /** 送出（防重複；成功後回到清單） */
+      const save = (button, request, successText) => {
+        if (loading) return
+        loading = true
+        button.disabled = true
+        mask.show()
+        request()
+          .then(() => Swal.fire(successText).then(() => { location.href = '/talk/listview' }))
+          .catch((error) => { Swal.fire(apiErrorMessage(error)) })
+          .finally(() => { loading = false; button.disabled = false; mask.hide() })
+      }
+
+      const btnCreate = document.querySelector('#btn-create-talkrecord')
+      if (btnCreate !== null) {
+        btnCreate.addEventListener('click', () => {
+          save(btnCreate, () => api.post('/cases/' + caseId + '/talk-records', collect()), '建立晤談紀錄完成。')
         })
       }
 
-      if(document.querySelector('#btn-edit-talkrecord') !== null) { 
-        document.querySelector('#btn-edit-talkrecord').addEventListener('click',(e) => {
-          mask.show()
-          let data = new FormData(document.querySelector('#TalkData'));
-          axios.put('/talk',data).then((res) => { 
-            mask.hide()
-            Swal.fire(res.data.msg).then(() => {
-              location.href = '/talk/listview'
-            })  
-          }).catch((error) => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { 
-            mask.hide()
-          })
+      const btnEdit = document.querySelector('#btn-edit-talkrecord')
+      if (btnEdit !== null) {
+        btnEdit.addEventListener('click', () => {
+          save(btnEdit, () => api.patch('/talk-records/' + talkId, collect()), '已修改晤談紀錄資料。')
         })
       }
     })

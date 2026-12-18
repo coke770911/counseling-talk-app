@@ -11,6 +11,8 @@ html(lang="zh-Hans-TW")
     link(rel='stylesheet' href='/stylesheets/sweetalert2/sweetalert2.min.css')
     link(rel='stylesheet' href='/stylesheets/style.css')
   body
+    //- 未登入時（例如錯誤頁）沒有 user，避免讀取屬性出錯
+    - var u = (typeof user === "object" && user !== null) ? user : {}
     nav.navbar.navbar-expand-lg.bg-body-tertiary.d-print-none
       .container-xl
         a.navbar-brand(href="/calendar/view") 諮商系統
@@ -34,7 +36,7 @@ html(lang="zh-Hans-TW")
               ul.dropdown-menu
                 li
                   a.dropdown-item(href="/report/DeptRecord") 依學群、系所統計諮商人數人次
-                if [1].indexOf(user.auth) !== -1
+                if [1].indexOf(u.auth) !== -1
                   li
                     a.dropdown-item(href="/report/TalkAllRecord") 依諮商晤談記錄查詢
                   li
@@ -48,24 +50,24 @@ html(lang="zh-Hans-TW")
                   a.dropdown-item(href="#" id="styleset") 個人化設定
                 li
                   a.dropdown-item(href="#" id="pwdchange") 密碼修改
-                if [1].indexOf(user.auth) !== -1
+                if [1].indexOf(u.auth) !== -1
                   li
                     a.dropdown-item(href="/users/view") 權限設定
-                if [1].indexOf(user.auth) !== -1
+                if [1].indexOf(u.auth) !== -1
                   li
                     a.dropdown-item(href="/room/view") 空間設定
           .d-lg-flex.col-lg-3.justify-content-lg-end
             ul(class="navbar-nav my-2 my-lg-0 navbar-nav-scroll")
               li.nav-item
-                label.nav-link #{user.username}&nbsp;#{user.titlename}
-            a(class="btn btn-outline-success" href="/logout") 登出
-block content
-block scripts 
-  script(src="/javascripts/popper.min.js")
-  script(src="/javascripts/bootstrap/bootstrap.min.js")
-  script(src="/javascripts/tabulator-tables/tabulator.min.js")
-  script(src="https://oss.sheetjs.com/sheetjs/xlsx.full.min.js")
-  script(src="/javascripts/axios/axios.min.js")
-  script(src="/javascripts/sweetalert2/sweetalert2.all.min.js")
-  script(src="/javascripts/vanilla.js")
+                label.nav-link #{u.username}&nbsp;#{u.titlename}
+            button#logoutBtn(class="btn btn-outline-success" type="button") 登出
+    block content
+    block scripts 
+      script(src="/javascripts/popper.min.js")
+      script(src="/javascripts/bootstrap/bootstrap.min.js")
+      script(src="/javascripts/tabulator-tables/tabulator.min.js")
+      script(src="https://oss.sheetjs.com/sheetjs/xlsx.full.min.js")
+      script(src="/javascripts/axios/axios.min.js")
+      script(src="/javascripts/sweetalert2/sweetalert2.all.min.js")
+      script(src="/javascripts/vanilla.js")
 

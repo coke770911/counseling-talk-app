@@ -32,11 +32,11 @@
             .mb-3
               label.form-label 使用空間：#{CalendarData.Room.title}
       .modal-footer
-        if [1,2,3,4].indexOf(user.auth) !== -1 || CalendarData.creator === user.account
-          buttin.btn.btn-danger(type="button" id="btn_del_event") 刪除此事件
-        if CalendarData.caseAssign === user.account
+        if canModify
+          button.btn.btn-danger(type="button" id="btn_del_event") 刪除此事件
+        if CalendarData.caseAssign === user.account && CalendarData.CaseRecord !== null
           button.btn.btn-danger(type="button" id="btn_add_record") 填寫晤談紀錄
-        buttin.btn.btn-secondary(type="button" data-bs-dismiss="modal") 關閉
+        button.btn.btn-secondary(type="button" data-bs-dismiss="modal") 關閉
   script.
     (function() {
       let ModalElement = document.querySelectorAll(".modal")[0]
@@ -46,20 +46,39 @@
       })
       modalMethod.show()
       
-      if(document.querySelector('#btn_del_event') !== null) { 
-        document.querySelector('#btn_del_event').addEventListener('click', (e) => {
-          let CalendarId = eventCalendar.getEventById(document.querySelector('#CalendarId').value)
-          mask.show()
-          axios.delete('/calendar/'+CalendarId.id).then((res) => {
-            modalMethod.hide()
-            CalendarId.remove()
-            Swal.fire(res.data.msg)
-          }).catch(error => { 
-            Swal.fire(error.response.data.msg)
-          }).finally(() => { mask.hide() })
+      const delBtn = document.querySelector('#btn_del_event')
+      if (delBtn !== null) {
+        let loading = false
+        delBtn.addEventListener('click', () => {
+          if (loading) return
+          const eventId = document.querySelector('#CalendarId').value
+          Swal.fire({
+            text: '確定刪除此事件？',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: '確定',
+            cancelButtonText: '取消',
+          }).then((result) => {
+            if (!result.isConfirmed) return
+            loading = true
+            delBtn.disabled = true
+            mask.show()
+            api.delete('/events/' + eventId).then(() => {
+              modalMethod.hide()
+              const ev = eventCalendar.getEventById(eventId)
+              if (ev) ev.remove()
+              Swal.fire('已刪除事件！')
+            }).catch(error => {
+              Swal.fire(apiErrorMessage(error))
+            }).finally(() => {
+              loading = false
+              delBtn.disabled = false
+              mask.hide()
+            })
+          })
         })
       }
-      
+
       if(document.querySelector('#btn_add_record') !== null) { 
         document.querySelector('#btn_add_record').addEventListener('click', (e) => {
           let QueryStringObj = {}

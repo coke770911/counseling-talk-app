@@ -10,8 +10,8 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate (models) {
-      UserAuth.hasOne(models.UserData)
-      models.UserData.belongsTo(UserAuth)
+      UserAuth.hasOne(models.UserData, { foreignKey: 'userauthId' })
+      models.UserData.belongsTo(UserAuth, { foreignKey: 'userauthId' })
     }
   }
   UserAuth.init({

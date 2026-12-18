@@ -9,7 +9,6 @@
         button(type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close")
       .modal-body
         form(action="#" id="formData")
-          input(type="hidden" name="uid" id="uid" value=UserData.id)
           .mb-3
             label.form-label 使用者帳號
             if UserData.id === 0
@@ -18,7 +17,8 @@
               input.form-control(type="text" name="account" id="account" maxlength="20" value=UserData.account readonly) 
           .mb-3
             label.form-label 使用者密碼
-            input.form-control(type="password" name="password" id="password" maxlength="20" autocomplete="off")
+            input.form-control(type="password" name="password" id="password" maxlength="100" autocomplete="new-password")
+            .form-text 校內帳號可留空（以校內驗證登入）；本機密碼至少 8 個字元。修改時留空表示不變更。
           .mb-3
             label.form-label 使用者姓名
             if UserData.id === 0
@@ -35,7 +35,7 @@
             label.form-label 使用者權限 
             select.form-select(name="userauthId" id="userauthId")
               each value in UserAuthList
-                if UserData.UserAuth.id === value.id
+                if UserData.userauthId === value.id
                   option(value=value.id selected) #{value.titleName}
                 else 
                   option(value=value.id) #{value.titleName}
@@ -47,10 +47,10 @@
             label.form-check-label 是否停用
       .modal-footer
         if UserData.id === 0
-          buttin.btn.btn-primary(type="button" id="btn_process" data-btn-type="add") 新增
+          button.btn.btn-primary(type="button" id="btn_process") 新增
         else
-          buttin.btn.btn-success(type="button" id="btn_process" data-btn-type="edit") 修改
-        buttin.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
+          button.btn.btn-success(type="button" id="btn_process") 修改
+        button.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
   script.
     (function(){
       //bs遠端模板載入
@@ -61,17 +61,15 @@
       })
       modalMethod.show()
       //新增與修改
-      document.getElementById('btn_process').addEventListener('click', (e) => {
-        let data = new FormData(document.getElementById('formData'));
-        let methodType = ''
-        let msgtxt = ''
-        if(event.target.getAttribute("data-btn-type") === 'add') {
-          msgtxt = "確認新增此" + document.getElementById('account').value + "使用者帳號"
-          methodType = 'post'
-        } else {
-          msgtxt = "確認修改此" + document.getElementById('account').value + "使用者資料"
-          methodType = 'put'
-        }
+      const userId = !{JSON.stringify(UserData.id)}
+      let loading = false
+      document.getElementById('btn_process').addEventListener('click', () => {
+        if (loading) return
+        const isNew = userId === 0
+        const data = formToObject(document.getElementById('formData'))
+        if (!isNew) { delete data.account }
+        if (data.password === '') { delete data.password }
+        const msgtxt = (isNew ? '確認新增此' : '確認修改此') + document.getElementById('account').value + (isNew ? '使用者帳號' : '使用者資料')
         Swal.fire({
           text: msgtxt,
           icon: 'warning',
@@ -81,23 +79,15 @@
           confirmButtonText: '確定',
           cancelButtonText: '取消',
         }).then((result) => {
-          if (result.isConfirmed) {
-            mask.show()
-            axios({
-              method: methodType ,
-              url: '/users',
-              data: data,
-            })
-            .then((res) => {
-              Swal.fire(res.data.msg).then((result) => {
-                if(result.isConfirmed) {
-                  location.reload()
-                }
-              })
-            })
-            .catch((error) => { Swal.fire('伺服器錯誤。') })
-            .finally(() => {mask.hide()})
-          }
-        })     
-      });
+          if (!result.isConfirmed) return
+          loading = true
+          mask.show()
+          const req = isNew ? api.post('/users', data) : api.patch('/users/' + userId, data)
+          req.then(() => {
+            Swal.fire(isNew ? '新增成功' : '修改成功').then(() => location.reload())
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error))
+          }).finally(() => { loading = false; mask.hide() })
+        })
+      })
     })()

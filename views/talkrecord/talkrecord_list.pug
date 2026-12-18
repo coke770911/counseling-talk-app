@@ -20,9 +20,7 @@ block content
   script.
     document.addEventListener('DOMContentLoaded', function() {
         const table = new Tabulator("#maintable", {
-          ajaxURL: "/talk",
-          ajaxConfig: "get",
-          ajaxContentType: "json",
+          ...tabulatorApi('/talk-records'),
           layout: "fitDataFill",
           minHeight: 768,
           maxHeight : "100%",
@@ -44,9 +42,9 @@ block content
             {title: "系所年級", field: "refCase.memberDeptFull", hozAlign: "left"},
             {title: "個案評估", field: "refLevel.content",
               formatter: function(cell, formatterParams) {
-                let value = cell.getValue();   // 原本顯示的文字
+                let value = cell.getValue() || '';   // 原本顯示的文字
                 let rowData = cell.getRow().getData(); // 拿到整個 row 的資料
-                let color = rowData.refLevel.colorValue || '#A6FFA6'; // 預設綠色，如果沒有給顏色            
+                let color = (rowData.refLevel && rowData.refLevel.colorValue) || '#A6FFA6'; // 預設綠色，如果沒有給顏色
                 return `
                       <div style="
                         width:40px;
@@ -75,16 +73,20 @@ block content
           ],
       });
 
-      document.querySelector('#btn-search').addEventListener('click',(e) => {
+      // 搜尋：按鈕與 Enter 共用同一函式，並防重複送出
+      let searching = false
+      const search = () => {
+        if (searching) return
+        searching = true
         mask.show()
-        axios.get('/talk/'+document.querySelector('#txt-search').value)
-        .then((res) => { 
-          table.setData(res.data);
-        }).catch((error) => { 
-          Swal.fire(error.response.data.msg)
-        }).finally(() => { 
-          mask.hide()
-        })
+        api.get('/talk-records', { params: { q: document.querySelector('#txt-search').value.trim() } })
+          .then((res) => { table.setData(res.data.data) })
+          .catch((error) => { Swal.fire(apiErrorMessage(error)) })
+          .finally(() => { searching = false; mask.hide() })
+      }
+      document.querySelector('#btn-search').addEventListener('click', search)
+      document.querySelector('#txt-search').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); search() }
       })
 
       document.getElementsByTagName("body")[0].addEventListener('click', function (event) {

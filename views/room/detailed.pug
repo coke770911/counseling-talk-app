@@ -7,7 +7,6 @@
       .modal-body
         form(action="#" id="formData")
           .mb-3
-            input(type="hidden" name="rid" value=RoomData.id)
             label.form-label 空間名稱
             input.form-control(type="text" name="title" id="title" maxlength="20" value=RoomData.title ) 
           .mb-3
@@ -21,10 +20,10 @@
             label.form-check-label 是否停用
       .modal-footer
         if RoomData.id === 0
-          buttin.btn.btn-primary(type="button" id="btn_process" data-btn-type="add") 新增
+          button.btn.btn-primary(type="button" id="btn_process") 新增
         else
-          buttin.btn.btn-success(type="button" id="btn_process" data-btn-type="edit") 修改
-        buttin.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
+          button.btn.btn-success(type="button" id="btn_process") 修改
+        button.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
   script.
     (function() {
       //bs遠端模板載入
@@ -34,18 +33,13 @@
         ModalElement.parentElement.parentElement.removeChild(ModalElement.parentNode) 
       })
       modalMethod.show()
-      //axios
-      document.querySelector('#btn_process').addEventListener('click', (e) => {
-        let data = new FormData(document.querySelector('#formData'));
-        let methodType = ''
-        let msgtxt = ''
-        if(event.target.getAttribute("data-btn-type") === 'add') {
-          msgtxt = "新增" + document.querySelector('#title').value + "空間資料"
-          methodType = 'post'
-        } else {
-          msgtxt = "確認修改" + document.querySelector('#title').value + "資料"
-          methodType = 'put'
-        }
+      const roomId = !{JSON.stringify(RoomData.id)}
+      let loading = false
+      document.querySelector('#btn_process').addEventListener('click', () => {
+        if (loading) return
+        const data = formToObject(document.querySelector('#formData'))
+        const isNew = roomId === 0
+        const msgtxt = (isNew ? '新增' : '確認修改') + document.querySelector('#title').value + '空間資料'
         Swal.fire({
           text: msgtxt,
           icon: 'warning',
@@ -55,23 +49,15 @@
           confirmButtonText: '確定',
           cancelButtonText: '取消',
         }).then((result) => {
-          if (result.isConfirmed) {
-            mask.show()
-            axios({
-              method: methodType ,
-              url: '/room',
-              data: data,
-            }).then((res) => {
-              Swal.fire(res.data.msg).then((result) => {
-                if(result.isConfirmed) {
-                  location.reload()
-                }
-              })
-            }).catch(error => { 
-              Swal.fire(error.response.data.msg)
-            }).finally(() => {mask.hide()})
-          }
-        })     
-      });
-            
+          if (!result.isConfirmed) return
+          loading = true
+          mask.show()
+          const req = isNew ? api.post('/rooms', data) : api.patch('/rooms/' + roomId, data)
+          req.then(() => {
+            Swal.fire(isNew ? '新增成功' : '修改成功').then(() => location.reload())
+          }).catch((error) => {
+            Swal.fire(apiErrorMessage(error))
+          }).finally(() => { loading = false; mask.hide() })
+        })
+      })
     })()

@@ -8,7 +8,7 @@
         form(action="#" id="formData")
           input(type="hidden" name="start" id="start" value=CalendarData.start)
           input(type="hidden" name="end" id="end" value=CalendarData.end)
-          input(type="hidden" name="allDay" id="allDay" value=CalendarData.allDay)
+          input(type="hidden" name="allDay" id="allDay" value=String(CalendarData.allDay))
           .mb-3
             label.form-label 時間：
               span(id="stdatetime") #{new Date(CalendarData.start).toLocaleString()}
@@ -52,8 +52,8 @@
                 else 
                   option(value=value.id) #{value.title}
       .modal-footer
-        buttin.btn.btn-primary(type="button" id="btn_process") 新增
-        buttin.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
+        button.btn.btn-primary(type="button" id="btn_process") 新增
+        button.btn.btn-secondary(type="button" data-bs-dismiss="modal") 取消
   script.
     (function() {
       let ModalElement = document.querySelectorAll(".modal")[0]
@@ -62,18 +62,29 @@
         ModalElement.parentElement.parentElement.removeChild(ModalElement.parentNode) 
       })
       modalMethod.show()
-      document.querySelector('#btn_process').addEventListener('click', (e) => {
-        let data = new FormData(document.querySelector('#formData'));
-        data.append('caseAssignName',document.querySelector('#caseAssign')[document.querySelector('#caseAssign').selectedIndex].text)
-        axios.post('/calendar',data).then((res) => {
+      // 防止重複送出
+      let loading = false
+      const btn = document.querySelector('#btn_process')
+      btn.addEventListener('click', () => {
+        if (loading) return
+        const data = formToObject(document.querySelector('#formData'))
+        if (String(data.title || '').trim() === '') {
+          Swal.fire('請輸入事件標題。')
+          return
+        }
+        loading = true
+        btn.disabled = true
+        mask.show()
+        api.post('/events', data).then(() => {
           eventCalendar.refetchEvents()
-          Swal.fire(res.data.msg).then((result) => {
-            if(result.isConfirmed) {
-              modalMethod.hide()
-            }
-          })
-        }).catch(error => { 
-          Swal.fire(error.response.data.msg)
-        }).finally(() => { mask.hide() })
+          modalMethod.hide()
+          Swal.fire('新增成功')
+        }).catch(error => {
+          Swal.fire(apiErrorMessage(error))
+        }).finally(() => {
+          loading = false
+          btn.disabled = false
+          mask.hide()
+        })
       })
     })()

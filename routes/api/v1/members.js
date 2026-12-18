@@ -1,0 +1,195 @@
+// @ts-check
+'use strict'
+
+/**
+ * /api/v1/members：個案基本資料（以學號 uid 為資源識別）
+ * 讀寫範圍維持現狀：所有登入角色都可讀寫；建檔人、修改人一律取登入者。
+ */
+
+const express = require('express')
+const { Op, QueryTypes } = require('sequelize')
+const db = require('../../../models')
+const { getPrincipal } = require('../../../lib/auth/middleware')
+const { ApiError, notFound, conflict } = require('../../../lib/errors')
+const { ok, created, paginate } = require('../../../lib/respond')
+const { z, parse, bool, text, requiredText, pagination } = require('../../../lib/validate')
+
+const router = express.Router()
+
+/** 學號（路徑參數） */
+const uidParam = z.string().trim().min(1, '必填').max(50)
+
+/** 日期：空字串、null 視為未填；其餘必須可解析 */
+const optionalDate = z.union([z.literal(''), z.null(), z.string().trim()])
+  .transform(v => (v === '' || v === null ? null : v))
+  .refine(v => v === null || !Number.isNaN(Date.parse(v)), { message: '日期格式錯誤' })
+
+/** 可修改的欄位（不含 uid、建檔人） */
+const MemberFields = z.object({
+  name: requiredText(50),
+  cardId: text(20),
+  birthday: optionalDate,
+  sex: text(10),
+  marry: bool,
+  dept: text(100),
+  grade: text(20),
+  class: text(20),
+  mobile: text(30),
+  tel: text(30),
+  email: text(100),
+  isContact: bool,
+  address: text(255),
+  regaddress: text(255),
+  contactName: text(50),
+  contactRelation: text(20),
+  contactTel: text(30),
+  contactPhone: text(30)
+})
+
+/** 新增：uid 必填，其餘沿用欄位規則（布林預設 false） */
+const MemberCreate = MemberFields.extend({
+  uid: uidParam,
+  marry: bool.default(false),
+  isContact: bool.default(false),
+  birthday: optionalDate.optional()
+}).partial({
+  cardId: true, sex: true, dept: true, grade: true, class: true, mobile: true, tel: true, email: true,
+  address: true, regaddress: true, contactName: true, contactRelation: true, contactTel: true, contactPhone: true
+})
+
+/** 修改：全部選填、不套預設值 */
+const MemberPatch = MemberFields.partial()
+
+const ListQuery = pagination.extend({
+  q: z.string().trim().max(50).optional()
+})
+
+const INCLUDE_PEOPLE = [
+  { association: 'refCreator', attributes: ['username'] },
+  { association: 'refEditor', attributes: ['username'] }
+]
+
+/**
+ * 以台灣時區取得 YYYY-MM-DD
+ * @param {Date} d
+ * @returns {string}
+ */
+function toTaipeiDate (d) {
+  return d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
+}
+
+/**
+ * 依生日計算足歲（以台灣時區的日期比較）
+ * @param {Date} birthday
+ * @param {Date} [now]
+ * @returns {number}
+ */
+function fullAge (birthday, now = new Date()) {
+  const [by, bm, bd] = toTaipeiDate(birthday).split('-').map(Number)
+  const [ny, nm, nd] = toTaipeiDate(now).split('-').map(Number)
+  return ny - by - (nm < bm || (nm === bm && nd < bd) ? 1 : 0)
+}
+
+/**
+ * Member 轉成回傳用物件。
+ * model 的 birthday getter 在 null 時會變成 1970-01-01、且用 UTC 取日期（+08:00 會少一天），
+ * 這裡改用原始值處理：null → null，其餘以台灣時區輸出 YYYY-MM-DD，並重算年齡。
+ * @param {import('sequelize').Model & import('../../../models/types').MemberAttrs} member
+ */
+function serializeMember (member) {
+  /** @type {Record<string, unknown>} */
+  const json = member.toJSON()
+  /** @type {unknown} */
+  const raw = member.getDataValue('birthday')
+  const birthday = raw === null || raw === undefined ? null : new Date(/** @type {string | Date} */ (raw))
+  const valid = birthday !== null && !Number.isNaN(birthday.getTime())
+  json.birthday = valid ? toTaipeiDate(birthday) : null
+  json.age = valid ? fullAge(birthday) : null
+  return json
+}
+
+/**
+ * 去掉 LIKE 萬用字元，避免使用者輸入影響比對
+ * @param {string} s
+ * @returns {string}
+ */
+function stripLikeWildcards (s) {
+  return s.replace(/[%_[\]]/g, '')
+}
+
+/**
+ * 依學號找未刪除的基本資料（含建檔人、修改人）
+ * @param {string} uid
+ */
+async function findByUid (uid) {
+  return db.Member.findOne({ include: INCLUDE_PEOPLE, where: { uid } })
+}
+
+// 清單／搜尋：q 比對學號（完全相同）或姓名（部分相同）
+router.get('/', async (req, res) => {
+  const q = parse(ListQuery, req.query)
+  const { options, meta } = paginate(q)
+  const keyword = q.q === undefined ? '' : stripLikeWildcards(q.q)
+  const where = keyword === ''
+    ? {}
+    : { [Op.or]: [{ uid: keyword }, { name: { [Op.like]: `%${keyword}%` } }] }
+  const { rows, count } = await db.Member.findAndCountAll({
+    include: INCLUDE_PEOPLE,
+    where,
+    order: [['updatedAt', 'DESC'], ['id', 'DESC']],
+    distinct: true,
+    ...options
+  })
+  ok(res, rows.map(serializeMember), meta(count))
+})
+
+router.get('/:uid', async (req, res) => {
+  const uid = parse(uidParam, req.params.uid)
+  const member = await findByUid(uid)
+  if (member === null) throw notFound()
+  ok(res, serializeMember(member))
+})
+
+// 由校務資料庫取得基本資料（預存程序，參數化查詢）
+router.get('/:uid/school-profile', async (req, res) => {
+  const uid = parse(uidParam, req.params.uid)
+  /** @type {Record<string, unknown>[]} */
+  const rows = await db.sequelize.query('[dbo].[getMemberData] :uid', {
+    replacements: { uid },
+    type: QueryTypes.SELECT,
+    nest: true
+  })
+  if (rows.length === 0) throw notFound('查無學生資料')
+  ok(res, rows[0])
+})
+
+router.post('/', async (req, res) => {
+  const p = getPrincipal(res)
+  const body = parse(MemberCreate, req.body)
+  if (await findByUid(body.uid) !== null) throw conflict('此學號已建立過基本資料')
+  // 同時建立時由資料庫唯一索引把關（UniqueConstraintError → 409）
+  const member = await db.Member.create({ ...body, creator: p.account, editor: p.account })
+  const fresh = await findByUid(member.uid)
+  if (fresh === null) throw notFound()
+  created(res, `/api/v1/members/${encodeURIComponent(member.uid)}`, serializeMember(fresh))
+})
+
+router.patch('/:uid', async (req, res) => {
+  const p = getPrincipal(res)
+  const uid = parse(uidParam, req.params.uid)
+  const body = parse(MemberPatch, req.body)
+  const member = await db.Member.findOne({ where: { uid } })
+  if (member === null) throw notFound()
+  await member.update({ ...body, editor: p.account })
+  const fresh = await findByUid(uid)
+  if (fresh === null) throw notFound()
+  ok(res, serializeMember(fresh))
+})
+
+// 個案基本資料不提供刪除（舊版也未實作；資料敏感且被個案紀錄以學號引用）
+router.delete('/:uid', (req, res) => {
+  res.set('Allow', 'GET, PATCH')
+  throw new ApiError(405, '不允許的操作', { detail: '個案基本資料不提供刪除' })
+})
+
+module.exports = Object.assign(router, { serializeMember })

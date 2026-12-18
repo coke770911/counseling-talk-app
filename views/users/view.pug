@@ -22,9 +22,7 @@ block content
         minHeight : 300 ,
         maxHeight: "100%",
         placeholder:"資料載入中",
-        ajaxURL : "/users" ,
-        ajaxConfig : "get" ,
-        ajaxContentType: "json",
+        ...tabulatorApi('/users'),
         columnDefaults: {
           headerHozAlign: "center",
           hozAlign: "center",
@@ -50,8 +48,8 @@ block content
       //新增與修改彈窗
       document.getElementsByTagName("body")[0].addEventListener('click', function (event) {
         let target = event.target
-        if(!target.getAttribute("class")) { return }
-        if(target.getAttribute("class").indexOf("btn-Detailed") !== -1) {
+        if(!(target instanceof Element) || !target.classList.contains("btn-Detailed")) { return }
+        {
           mask.show()
           axios.get('/users/detailed/'+target.getAttribute("data-id")).then((res) => {
             let LoadHTML = document.createElement("div")
@@ -68,6 +66,7 @@ block content
         }
       })
 
+      // 權限清單下載（帳號清查使用；按鈕預設隱藏）
       document.querySelector('#btn_download').addEventListener('click', e => {
         table.download("xlsx", "權限清單.xlsx", {sheetName:"sheet"});
       })

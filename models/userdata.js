@@ -20,6 +20,7 @@ module.exports = (sequelize, DataTypes) => {
     color: DataTypes.STRING,
     textColor: DataTypes.STRING,
     userauthId: DataTypes.INTEGER,
+    tokenVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     isDisabled: DataTypes.BOOLEAN,
     isDisabledName: {
       type: DataTypes.VIRTUAL,
