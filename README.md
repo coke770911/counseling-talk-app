@@ -25,6 +25,7 @@ lib/
   auth/tokens.js       JWT 簽發驗證、refresh token 輪替與撤銷
   auth/middleware.js   requireApiAuth / requirePermission / CSRF 檢查
   access.js            角色權限：權限項目、資料範圍、角色設定快取
+  reportProcs.js       報表預存程序的修正內容（migration 與測試庫共用）
   captcha.js           登入圖形驗證碼（4 碼數字，SVG 筆畫）
   rateLimit.js         每 IP 次數限制
   notify.js            發送站內通知
@@ -178,8 +179,8 @@ npm test
 | 行事曆 | `GET /events?start=&end=`、`GET /events/:id`、`POST /events`（`weekrepeat` 0～52）、`PATCH/DELETE /events/:id` | 改刪：管理者、個管員、建立者、被指派心理師 |
 | 個案 | `GET /cases?q=&status=open\|closed\|all`、`GET /cases/:id`、`POST /cases`、`PATCH /cases/:id`、`DELETE /cases/:id` | 依角色範圍；修改限管理者、個管員；刪除限管理者 |
 | 結案 | `GET/POST/PATCH /cases/:id/closure` | 依角色範圍；建立結案與個案改為已結案在同一交易 |
-| 晤談紀錄 | `GET /talk-records?q=`、`GET /talk-records/:id`、`GET/POST /cases/:caseId/talk-records`、`PATCH/DELETE /talk-records/:id` | 新增：管理者、該個案個管員與心理師；改刪：輸入者本人或管理者 |
-| 基本資料 | `GET /members?q=`、`GET /members/:uid`、`POST /members`、`PATCH /members/:uid`、`GET /members/:uid/school-profile` | 登入者；不提供刪除（405） |
+| 晤談紀錄 | `GET /talk-records?q=&levelIds=1,2`、`GET /talk-records/:id`、`GET/POST /cases/:caseId/talk-records`、`PATCH/DELETE /talk-records/:id` | 新增：管理者、該個案個管員與心理師；改刪：輸入者本人或管理者 |
+| 基本資料 | `GET /members?q=`、`GET /members/:uid`、`POST /members`、`PATCH /members/:uid`、`GET /members/:uid/school-profile`、`POST /members/:uid/sync-school-profile`（開啟時同步教務處資料） | 登入者；不提供刪除（405） |
 | 使用者 | `GET /users`、`GET /users/roles`、`GET /users/:id`、`POST /users`、`PATCH /users/:id` | `user.manage`；不可停用自己，也不可把自己改成沒有 `user.manage` 的角色 |
 | 角色 | `GET /roles/meta`、`GET /roles`、`GET /roles/:id`、`POST /roles`、`PATCH /roles/:id`、`DELETE /roles/:id` | `user.manage`；不可拿掉自己角色的 `user.manage`、不可刪除自己的角色；仍有帳號使用的角色不可刪（409） |
 | 報表 | `GET /reports/dept-talk-counts?from=&to=` | 登入者 |
@@ -242,6 +243,7 @@ npm test
 | `20261219000002-create-refresh-token.js` | `RefreshTokens` 資料表 |
 | `20261219000003-add-unique-indexes.js` | 唯一索引（防重複建立）。**執行前請先用檔案內的檢查 SQL 確認既有資料沒有重複** |
 | `20261219000004-create-notification.js` | `Notifications` 資料表（站內通知） |
+| `20261220000002-fix-report-procs.js` | 修正三支報表預存程序：結束日整天都算、學群系所「人數」改為不重複學生、排除已刪除的個案／晤談紀錄（修改內容見 `lib/reportProcs.js`，執行時讀出現有定義局部取代，不把連結伺服器位址放進版控） |
 | `20261220000001-add-role-permissions.js` | `UserAuths` 加上 `description`、`dataScope`、`permissions`（角色管理），並設定既有四個角色 |
 
 ```powershell
@@ -255,6 +257,8 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261220 修正報表：查詢結束日當天的紀錄會算進去、學群系所「人數」改為不重複學生；開啟基本資料時自動依教務處資料更新系所、年級、班級、聯絡方式、緊急聯絡人
+- 20261220 行事曆可匯出目前顯示區間的事件（Excel）；諮商紀錄可依燈號（危機評估）篩選；使用者管理預設不顯示停用帳號
 - 20261220 新增角色管理（角色的資料範圍與權限可自行設定）；前端一律編譯到後端 public/，開發與正式都只用一個 port
 - 20261219（階段三）前端改為 Vue 3 + Naive UI 單頁應用，新風格；登入加入圖形驗證碼與次數限制；新增站內通知；移除 Pug 頁面
 - 20261219 升級 Node.js 24、Express 5；登入改用校內 REST API；session 改為 JWT；API 改為 RESTful（/api/v1）；修正非同步與 ORM 用法；加入 JSDoc 型別檢查與 API 測試

@@ -3,6 +3,7 @@
 /**
  * 個案基本資料：/members/:uid（new 為新增）
  * - 「由教務處代入」：GET /members/:uid/school-profile，把校務資料填入表單（仍需按儲存）
+ * - 開啟已建檔的資料時自動同步教務處的系所、年級、班級、聯絡方式、緊急聯絡人（POST .../sync-school-profile）
  * - 新增 POST /members；修改 PATCH /members/:uid；不提供刪除
  */
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
@@ -47,6 +48,26 @@ function markClean () { snapshot.value = JSON.stringify(form.value) }
 const age = computed(() => ageOf(form.value.birthday))
 const busy = computed(() => saving.value || importing.value)
 
+/**
+ * 讀取已建檔的基本資料，並依教務處最新資料更新系所、年級、班級、聯絡方式、緊急聯絡人。
+ * 同步失敗（例如校務資料庫暫時無法連線）時改用一般讀取，不影響開啟。
+ * @param {string} uid
+ * @returns {Promise<Member>}
+ */
+async function loadWithSync (uid) {
+  const path = `/members/${encodeURIComponent(uid)}`
+  try {
+    const { data } = await api.post(`${path}/sync-school-profile`)
+    const r = /** @type {{ member: Member, synced: boolean, changed: string[] }} */ (data)
+    if (r.changed.length > 0) message.info(`已依教務處資料更新：${r.changed.join('、')}`, { duration: 5000 })
+    return r.member
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) throw err
+    const { data } = await api.get(path)
+    return /** @type {Member} */ (data)
+  }
+}
+
 async function load () {
   loadError.value = ''
   formError.value = ''
@@ -61,8 +82,7 @@ async function load () {
   const uid = String(route.params.uid ?? '')
   loading.value = true
   try {
-    const { data } = await api.get(`/members/${encodeURIComponent(uid)}`)
-    current.value = /** @type {Member} */ (data)
+    current.value = await loadWithSync(uid)
     form.value = memberToForm(current.value)
     markClean()
   } catch (err) {

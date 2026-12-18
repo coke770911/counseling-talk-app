@@ -35,7 +35,8 @@ const users = ref([])
 const roles = ref([])
 const loading = ref(false)
 const keyword = ref('')
-const showDisabled = ref(true)
+// 預設只顯示啟用中的帳號，可切換「顯示停用帳號」
+const showDisabled = ref(false)
 
 async function load () {
   loading.value = true

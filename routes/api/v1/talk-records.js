@@ -143,12 +143,18 @@ async function assertNotDuplicate (caseId, keyinUser, keyinDate, exceptId, trans
   if (dup !== null && dup.id !== exceptId) throw conflict('已有相同時間的晤談紀錄')
 }
 
-// 清單（可用 q 搜尋學號或姓名）
+/** 燈號（危機評估）篩選：逗號分隔的 RefLevel id，例如 levelIds=2,3 */
+const levelIdsQuery = z.string().trim().regex(/^\d+(,\d+)*$/, '燈號格式錯誤')
+  .transform(v => [...new Set(v.split(',').map(Number))])
+  .optional()
+
+// 清單（可用 q 搜尋學號或姓名、levelIds 篩選燈號）
 router.get('/talk-records', async (req, res) => {
-  const q = parse(pagination.extend({ q: z.string().trim().max(50).optional() }), req.query)
+  const q = parse(pagination.extend({ q: z.string().trim().max(50).optional(), levelIds: levelIdsQuery }), req.query)
   const p = getPrincipal(res)
   /** @type {import('sequelize').WhereOptions<TalkRecordAttrs>[]} */
   const conditions = [scopeWhere(p)]
+  if (q.levelIds !== undefined && q.levelIds.length > 0) conditions.push({ refLevelId: { [Op.in]: q.levelIds } })
   if (q.q !== undefined && q.q !== '') {
     conditions.push({
       [Op.or]: [

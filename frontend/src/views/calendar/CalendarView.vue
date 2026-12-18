@@ -5,7 +5,8 @@
  */
 import { ref, shallowRef, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { NCard, useMessage } from 'naive-ui'
+import { NCard, NButton, NIcon, useMessage } from 'naive-ui'
+import { FileExport } from '@vicons/tabler'
 import FullCalendar from '@fullcalendar/vue3'
 import resourceTimeGridPlugin from '@fullcalendar/resource-timegrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
@@ -15,6 +16,8 @@ import interactionPlugin from '@fullcalendar/interaction'
 import zhTwLocale from '@fullcalendar/core/locales/zh-tw'
 import { api, errorMessage } from '../../api/client.js'
 import { palette } from '../../theme.js'
+import { lookups } from '../../composables/lookups.js'
+import { exportXlsx } from '../../utils/excel.js'
 import EventCreateModal from './EventCreateModal.vue'
 import EventInfoModal from './EventInfoModal.vue'
 
@@ -31,6 +34,9 @@ import EventInfoModal from './EventInfoModal.vue'
  * @property {number | null} resourceId
  * @property {string | null} color
  * @property {string | null} textColor
+ * @property {number | null} caserecordId
+ * @property {string | null} caseAssign
+ * @property {string | null} creator
  * @property {boolean} editable
  */
 
@@ -60,6 +66,80 @@ function queryDate () {
 
 function calendarApi () {
   return calendarRef.value?.getApi() ?? null
+}
+
+// ---- 匯出 Excel：目前畫面顯示的日期區間 ----
+const exporting = ref(false)
+const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
+
+/**
+ * @param {number} n
+ * @returns {string}
+ */
+const pad2 = (n) => String(n).padStart(2, '0')
+/**
+ * @param {Date} d
+ * @returns {string} YYYY-MM-DD（瀏覽器時區）
+ */
+const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+/**
+ * @param {Date} d
+ * @returns {string} HH:mm
+ */
+const hm = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+
+async function onExport () {
+  if (exporting.value) return
+  const cal = calendarApi()
+  if (cal === null) return
+  exporting.value = true
+  try {
+    const { activeStart, activeEnd } = cal.view
+    const [res, staff] = await Promise.all([
+      api.get('/events', { params: { start: activeStart.toISOString(), end: activeEnd.toISOString() } }),
+      lookups.staff()
+    ])
+    const names = new Map(staff.map(s => [s.account, s.username]))
+    const roomNames = new Map(rooms.value.map(r => [r.id, r.title]))
+    const list = /** @type {EventDto[]} */ (res.data)
+      .slice()
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    if (list.length === 0) { message.info('這個區間沒有事件'); return }
+    const rows = list.map(e => {
+      const start = new Date(e.start)
+      const end = e.end === null ? null : new Date(e.end)
+      return {
+        date: ymd(start),
+        weekday: WEEKDAYS[start.getDay()],
+        start: e.allDay ? '全天' : hm(start),
+        end: e.allDay || end === null ? '' : hm(end),
+        room: e.resourceId === null ? '' : (roomNames.get(e.resourceId) ?? ''),
+        title: e.title,
+        counselor: e.caseAssign === null ? '' : (names.get(e.caseAssign) ?? e.caseAssign),
+        caseId: e.caserecordId,
+        content: e.content ?? '',
+        creator: e.creator === null ? '' : (names.get(e.creator) ?? e.creator)
+      }
+    })
+    // activeEnd 是「不含」的結束日，檔名顯示最後一天
+    const last = new Date(activeEnd.getTime() - 1)
+    await exportXlsx(rows, [
+      { title: '日期', key: 'date', width: 12 },
+      { title: '星期', key: 'weekday', width: 6 },
+      { title: '開始', key: 'start', width: 8 },
+      { title: '結束', key: 'end', width: 8 },
+      { title: '空間', key: 'room', width: 12 },
+      { title: '標題', key: 'title', width: 28 },
+      { title: '心理師', key: 'counselor', width: 12 },
+      { title: '個案編號', key: 'caseId', width: 10 },
+      { title: '備註', key: 'content', width: 36 },
+      { title: '建立者', key: 'creator', width: 12 }
+    ], `行事曆_${ymd(activeStart)}_${ymd(last)}.xlsx`)
+  } catch (err) {
+    message.error(errorMessage(err, '匯出失敗，請稍後再試。'))
+  } finally {
+    exporting.value = false
+  }
 }
 
 /** 重新載入事件 */
@@ -203,6 +283,10 @@ function onDeleted (_id) {
         <h1>行事曆</h1>
         <div class="sub">拖曳空白時段即可新增事件；可拖拉事件調整時間或空間</div>
       </div>
+      <n-button attr-type="button" secondary :loading="exporting" :disabled="exporting" @click="onExport">
+        <template #icon><n-icon><file-export /></n-icon></template>
+        匯出 Excel
+      </n-button>
     </div>
     <n-card class="card-soft cal-card" :content-style="{ padding: '16px 18px 20px' }">
       <full-calendar ref="calendarRef" :options="options" />

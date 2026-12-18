@@ -124,3 +124,52 @@ test('校務資料：參數化呼叫預存程序；查無資料 404', async () =
 test('未登入不可存取', async () => {
   assert.equal((await t.anon().get('/api/v1/members')).status, 401)
 })
+
+test('開啟時同步教務處資料：只更新有值且不同的欄位；查無或連線失敗不更新', async () => {
+  const c = await t.login('mgr')
+  await t.db.Member.create({
+    uid: 'S2001', name: '林同學', dept: '舊系所', grade: '1', class: 'A', mobile: '0900000000',
+    contactName: '原聯絡人', address: '人工填寫地址', creator: 'mgr', editor: 'mgr', isContact: true, marry: false
+  })
+  const original = t.db.sequelize.query
+  /** 校務資料：S2001 有資料，S_ERR 模擬連線失敗 */
+  let mode = 'ok'
+  t.db.sequelize.query = async function (sql, opts) {
+    if (typeof sql === 'string' && sql.startsWith('[dbo].[getMemberData]')) {
+      if (mode === 'error') throw new Error('linked server down')
+      if (mode === 'empty') return []
+      return [{ chi_name: '林同學', dept_name: '資訊工程系', degree: '2', class: 'A', mobile: '0912345678', tel: '', mail: null, addr: '', spvr_name: '林爸爸', relatn_name: '父子', spvr_tel: '0223456789' }]
+    }
+    return original.apply(this, [sql, opts])
+  }
+  try {
+    const r = await c.post('/api/v1/members/S2001/sync-school-profile')
+    assert.equal(r.status, 200)
+    assert.equal(r.body.data.synced, true)
+    assert.deepEqual(r.body.data.changed, ['系所', '年級', '行動電話', '緊急聯絡人', '緊急聯絡人關係', '緊急聯絡人電話'])
+    const m = r.body.data.member
+    assert.equal(m.dept, '資訊工程系')
+    assert.equal(m.grade, '2')
+    assert.equal(m.contactName, '林爸爸')
+    // 教務處沒有值：保留人工資料
+    assert.equal(m.address, '人工填寫地址')
+
+    // 再開一次：沒有差異就不更新
+    assert.deepEqual((await c.post('/api/v1/members/S2001/sync-school-profile')).body.data.changed, [])
+
+    mode = 'empty'
+    const empty = await c.post('/api/v1/members/S2001/sync-school-profile')
+    assert.equal(empty.status, 200)
+    assert.equal(empty.body.data.synced, false)
+
+    mode = 'error'
+    const down = await c.post('/api/v1/members/S2001/sync-school-profile')
+    assert.equal(down.status, 200)
+    assert.equal(down.body.data.synced, false)
+    assert.equal(down.body.data.member.dept, '資訊工程系')
+
+    assert.equal((await c.post('/api/v1/members/NOPE/sync-school-profile')).status, 404)
+  } finally {
+    t.db.sequelize.query = original
+  }
+})

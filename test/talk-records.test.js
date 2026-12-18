@@ -165,3 +165,17 @@ test('刪除：範圍外 404、他人 403、本人 204 後查不到', async () =
   assert.equal((await psy.get(`/api/v1/talk-records/${created.psyOnOpen1}`)).status, 404)
   assert.equal((await psy.del(`/api/v1/talk-records/${created.psyOnOpen1}`)).status, 404)
 })
+
+test('清單依燈號篩選（levelIds，可複選）；格式錯誤 422', async () => {
+  const boss = await t.login('boss')
+  const all = (await boss.get('/api/v1/talk-records?pageSize=100')).body.data
+  const lv1 = (await boss.get('/api/v1/talk-records?pageSize=100&levelIds=1')).body.data
+  const lv2 = (await boss.get('/api/v1/talk-records?pageSize=100&levelIds=2')).body.data
+  const both = (await boss.get('/api/v1/talk-records?pageSize=100&levelIds=1,2')).body
+  assert.ok(lv1.length > 0)
+  assert.ok(lv1.every(r => r.refLevelId === 1))
+  assert.ok(lv2.every(r => r.refLevelId === 2))
+  assert.equal(both.meta.total, lv1.length + lv2.length)
+  assert.equal(both.meta.total, all.filter(r => r.refLevelId === 1 || r.refLevelId === 2).length)
+  assert.equal((await boss.get('/api/v1/talk-records?levelIds=abc')).status, 422)
+})

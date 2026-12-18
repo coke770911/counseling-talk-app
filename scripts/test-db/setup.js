@@ -12,6 +12,7 @@
  */
 
 require('dotenv').config({ quiet: true })
+const { patchDefinition } = require('../../lib/reportProcs')
 const { execFileSync } = require('node:child_process')
 const path = require('node:path')
 const { Sequelize, QueryTypes } = require('sequelize')
@@ -80,9 +81,11 @@ async function main () {
         // 物件若曾用 sp_rename 改名，定義文字仍是舊名稱（例如 v_UserAccount 的定義寫著 v_UserData），
         // 這裡把 CREATE 後面的名稱換成實際名稱，避免建成別的物件
         .replace(/(CREATE\s+(?:VIEW|PROC(?:EDURE)?|FUNCTION)\s+)[^\s(]+/i, `$1[dbo].[${o.name}]`)
+      // 報表預存程序：正式庫尚未執行 migration 20261220000002 時，複製後一併套用修正
+      const finalBody = o.type === 'P' ? patchDefinition(o.name, body) : body
       const kw = DROP_KEYWORD[o.type]
       await test.query(`IF OBJECT_ID(N'[dbo].[${o.name}]') IS NOT NULL DROP ${kw} [dbo].[${o.name}]`)
-      await test.query(body)
+      await test.query(finalBody)
       console.log(`已建立 ${kw.toLowerCase()} ${o.name}`)
     }
 

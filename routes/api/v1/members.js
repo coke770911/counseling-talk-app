@@ -150,17 +150,95 @@ router.get('/:uid', async (req, res) => {
   ok(res, serializeMember(member))
 })
 
-// 由校務資料庫取得基本資料（預存程序，參數化查詢）
-router.get('/:uid/school-profile', async (req, res) => {
-  const uid = parse(uidParam, req.params.uid)
+/**
+ * 由校務資料庫取得基本資料（預存程序，參數化查詢）；查無資料回 null
+ * @param {string} uid
+ * @returns {Promise<Record<string, unknown> | null>}
+ */
+async function fetchSchoolProfile (uid) {
   /** @type {Record<string, unknown>[]} */
   const rows = await db.sequelize.query('[dbo].[getMemberData] :uid', {
     replacements: { uid },
     type: QueryTypes.SELECT,
     nest: true
   })
-  if (rows.length === 0) throw notFound('查無學生資料')
-  ok(res, rows[0])
+  return rows[0] ?? null
+}
+
+router.get('/:uid/school-profile', async (req, res) => {
+  const uid = parse(uidParam, req.params.uid)
+  const profile = await fetchSchoolProfile(uid)
+  if (profile === null) throw notFound('查無學生資料')
+  ok(res, profile)
+})
+
+/**
+ * 開啟基本資料時自動同步的欄位：本系統欄位 ← 校務資料欄位
+ * （年齡由生日即時計算，不需同步）
+ * @type {ReadonlyArray<readonly [keyof import('../../../models/types').MemberAttrs, string, string]>}
+ */
+const SYNC_FIELDS = [
+  ['dept', 'dept_name', '系所'],
+  ['grade', 'degree', '年級'],
+  ['class', 'class', '班級'],
+  ['mobile', 'mobile', '行動電話'],
+  ['tel', 'tel', '市內電話'],
+  ['email', 'mail', 'E-Mail'],
+  ['address', 'addr', '住宿地址'],
+  ['regaddress', 'nom_addr', '戶籍地址'],
+  ['contactName', 'spvr_name', '緊急聯絡人'],
+  ['contactRelation', 'relatn_name', '緊急聯絡人關係'],
+  ['contactTel', 'spvr_tel', '緊急聯絡人電話']
+]
+
+/**
+ * 校務資料的值轉成字串
+ * @param {unknown} v
+ * @returns {string}
+ */
+function schoolText (v) {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'string') return v.trim()
+  if (typeof v === 'number') return String(v)
+  return ''
+}
+
+// 依教務處最新資料更新系所、年級、班級、聯絡方式、緊急聯絡人
+// 只覆蓋教務處有值且不同的欄位；教務處查無或暫時無法連線時不更新（synced: false），不影響開啟
+router.post('/:uid/sync-school-profile', async (req, res) => {
+  const uid = parse(uidParam, req.params.uid)
+  const member = await db.Member.findOne({ where: { uid } })
+  if (member === null) throw notFound()
+
+  /** @type {Record<string, unknown> | null} */
+  let profile = null
+  let synced = false
+  try {
+    profile = await fetchSchoolProfile(uid)
+    synced = profile !== null
+  } catch (err) {
+    console.error(`[sync-school-profile ${uid}]`, err)
+  }
+
+  /** @type {Record<string, string>} */
+  const changes = {}
+  /** @type {string[]} */
+  const changed = []
+  if (profile !== null) {
+    for (const [field, source, label] of SYNC_FIELDS) {
+      const next = schoolText(profile[source])
+      const prev = schoolText(member.getDataValue(field))
+      if (next !== '' && next !== prev) {
+        changes[field] = next
+        changed.push(label)
+      }
+    }
+  }
+  if (changed.length > 0) await member.update(changes)
+
+  const fresh = await findByUid(uid)
+  if (fresh === null) throw notFound()
+  ok(res, { member: serializeMember(fresh), synced, changed })
 })
 
 router.post('/', async (req, res) => {

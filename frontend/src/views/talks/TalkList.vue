@@ -4,13 +4,15 @@
  * 諮商紀錄清單：/talks
  * - 一般模式：GET /talk-records（q 比對學號或姓名，伺服器端分頁）
  * - ?caseId=：只列出該個案的紀錄（GET /cases/:caseId/talk-records，前端分頁），並可新增紀錄
+ * - 燈號（危機評估）篩選：一般模式由伺服器篩選（levelIds），個案模式在前端篩選
  */
-import { ref, computed, h, watch } from 'vue'
+import { ref, computed, h, watch, onMounted } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import { NCard, NButton, NDataTable, NForm, NInput, NIcon, NAlert, NTag, useMessage } from 'naive-ui'
+import { NCard, NButton, NDataTable, NForm, NInput, NIcon, NAlert, NTag, NSelect, useMessage } from 'naive-ui'
 import { Search, Plus, ArrowLeft } from '@vicons/tabler'
 import { api, errorMessage } from '../../api/client.js'
 import { formatDateTime } from '../../utils/format.js'
+import { lookups } from '../../composables/lookups.js'
 import LevelBadge from './LevelBadge.vue'
 import { deptFull } from './types.js'
 
@@ -37,6 +39,31 @@ const keyword = ref('')
 /** 已套用的搜尋字（按下搜尋才會變動） */
 const appliedKeyword = ref('')
 
+// ---- 燈號篩選（可複選；選了就立即套用） ----
+/** @type {import('vue').Ref<number[]>} */
+const levelIds = ref([])
+/** @type {import('vue').Ref<import('../../composables/lookups.js').RefItem[]>} */
+const levels = ref([])
+const levelOptions = computed(() => levels.value.map(l => ({ label: l.content, value: l.id, color: l.colorValue ?? null })))
+onMounted(async () => {
+  try { levels.value = await lookups.levels() } catch { /* 選單讀不到時不影響清單 */ }
+})
+
+/**
+ * 選單項目以燈號色塊顯示
+ * @param {import('naive-ui').SelectOption} option
+ */
+const renderLevelLabel = (option) => h(LevelBadge, {
+  label: String(option.label ?? ''),
+  color: typeof option.color === 'string' ? option.color : null
+})
+
+/** 畫面上的資料：個案模式在前端套用燈號篩選 */
+const displayRows = computed(() => {
+  if (caseId.value === null || levelIds.value.length === 0) return rows.value
+  return rows.value.filter(r => levelIds.value.includes(r.refLevelId))
+})
+
 const pagination = ref({
   page: 1,
   pageSize: 20,
@@ -52,6 +79,7 @@ async function loadAll () {
   const { data, meta } = await api.get('/talk-records', {
     params: {
       q: appliedKeyword.value === '' ? undefined : appliedKeyword.value,
+      levelIds: levelIds.value.length === 0 ? undefined : levelIds.value.join(','),
       page: pagination.value.page,
       pageSize: pagination.value.pageSize
     }
@@ -71,7 +99,7 @@ async function loadByCase (id) {
   ])
   rows.value = /** @type {TalkRecord[]} */ (list.data)
   caseInfo.value = /** @type {CaseRow} */ (c.data)
-  pagination.value.itemCount = rows.value.length
+  pagination.value.itemCount = displayRows.value.length
 }
 
 async function load () {
@@ -98,6 +126,13 @@ watch(caseId, () => {
   pagination.value.page = 1
   void load()
 }, { immediate: true })
+
+// 燈號改變：一般模式重新查詢；個案模式只重算筆數
+watch(levelIds, () => {
+  pagination.value.page = 1
+  if (caseId.value === null) void load()
+  else pagination.value.itemCount = displayRows.value.length
+})
 
 /** 搜尋（Enter 只由 form submit 觸發） */
 function onSearch () {
@@ -193,19 +228,32 @@ const rowKey = (r) => r.id
     </div>
 
     <n-card class="card-soft" :bordered="false">
-      <n-form v-if="caseId === null" class="search" inline :show-feedback="false" @submit.prevent="onSearch">
-        <n-input v-model:value="keyword" placeholder="輸入學號或姓名" clearable :maxlength="50" style="width: 260px" />
-        <n-button type="primary" attr-type="submit" :loading="loading" :disabled="loading">
-          <template #icon><n-icon><search /></n-icon></template>
-          搜尋
-        </n-button>
+      <n-form class="search" inline :show-feedback="false" @submit.prevent="onSearch">
+        <template v-if="caseId === null">
+          <n-input v-model:value="keyword" placeholder="輸入學號或姓名" clearable :maxlength="50" style="width: 260px" />
+          <n-button type="primary" attr-type="submit" :loading="loading" :disabled="loading">
+            <template #icon><n-icon><search /></n-icon></template>
+            搜尋
+          </n-button>
+        </template>
+        <n-select
+          v-model:value="levelIds"
+          :options="levelOptions"
+          :render-label="renderLevelLabel"
+          multiple
+          clearable
+          :max-tag-count="3"
+          placeholder="篩選燈號（全部）"
+          style="width: 240px"
+          aria-label="篩選燈號"
+        />
       </n-form>
 
       <n-alert v-if="loadError" type="error" :show-icon="false" style="margin-bottom: 12px">{{ loadError }}</n-alert>
 
       <n-data-table
         :columns="columns"
-        :data="rows"
+        :data="displayRows"
         :loading="loading"
         :row-key="rowKey"
         :pagination="pagination"
