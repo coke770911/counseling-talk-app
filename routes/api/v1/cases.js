@@ -313,7 +313,7 @@ router.post('/:id/closure', async (req, res) => {
     }, { transaction })
     await caseRow.update({ isClose: true }, { transaction })
     notify({
-      accounts: [caseRow.caseManage, caseRow.caseAssign],
+      accounts: [caseRow.caseManage],
       type: 'case.closed',
       title: `個案已結案：${caseRow.memberName ?? ''}`,
       body: '結案紀錄已建立',
@@ -321,6 +321,17 @@ router.post('/:id/closure', async (req, res) => {
       actorAccount: p.account,
       transaction
     })
+    // 心理師看不到已結案個案，通知不附連結
+    if (caseRow.caseAssign !== caseRow.caseManage) {
+      notify({
+        accounts: [caseRow.caseAssign],
+        type: 'case.closed',
+        title: `個案已結案：${caseRow.memberName ?? ''}`,
+        body: '此個案已完成結案',
+        actorAccount: p.account,
+        transaction
+      })
+    }
     return row
   })
   created(res, `/api/v1/cases/${caseId}/closure`, closureJson(closure))

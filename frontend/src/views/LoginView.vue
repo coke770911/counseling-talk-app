@@ -197,7 +197,7 @@ async function onSubmit () {
 
 <style scoped>
 .login {
-  min-height: 100%;
+  min-height: 100vh;
   display: grid;
   grid-template-columns: minmax(320px, 5fr) 7fr;
   background: var(--c-cream);

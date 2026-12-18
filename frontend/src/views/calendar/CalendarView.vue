@@ -1,3 +1,268 @@
+<script setup>
+// @ts-check
+/**
+ * 行事曆：空間（resource）時間格、週、月、清單；選取時段新增、點事件看資訊、拖拉移動
+ */
+import { ref, shallowRef, watch, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { NCard, useMessage } from 'naive-ui'
+import FullCalendar from '@fullcalendar/vue3'
+import resourceTimeGridPlugin from '@fullcalendar/resource-timegrid'
+import timeGridPlugin from '@fullcalendar/timegrid'
+import dayGridPlugin from '@fullcalendar/daygrid'
+import listPlugin from '@fullcalendar/list'
+import interactionPlugin from '@fullcalendar/interaction'
+import zhTwLocale from '@fullcalendar/core/locales/zh-tw'
+import { api, errorMessage } from '../../api/client.js'
+import { palette } from '../../theme.js'
+import EventCreateModal from './EventCreateModal.vue'
+import EventInfoModal from './EventInfoModal.vue'
+
+/** @typedef {import('@fullcalendar/core').CalendarOptions} CalendarOptions */
+
+/**
+ * @typedef {object} EventDto
+ * @property {number} id
+ * @property {string} title
+ * @property {string | null} content
+ * @property {string} start
+ * @property {string | null} end
+ * @property {boolean} allDay
+ * @property {number | null} resourceId
+ * @property {string | null} color
+ * @property {string | null} textColor
+ * @property {boolean} editable
+ */
+
+const route = useRoute()
+const message = useMessage()
+
+/** @type {import('vue').Ref<InstanceType<typeof FullCalendar> | null>} */
+const calendarRef = ref(null)
+/** @type {import('vue').Ref<{ id: number, title: string }[]>} */
+const rooms = ref([])
+
+const showCreate = ref(false)
+/** @type {import('vue').Ref<{ start: Date, end: Date, allDay: boolean, roomId: number | null } | null>} */
+const selection = ref(null)
+const showInfo = ref(false)
+/** @type {import('vue').Ref<number | null>} */
+const infoEventId = ref(null)
+
+/**
+ * 網址 ?date=YYYY-MM-DD（通知連結）→ 要顯示的日期
+ * @returns {string | undefined}
+ */
+function queryDate () {
+  const d = route.query.date
+  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined
+}
+
+function calendarApi () {
+  return calendarRef.value?.getApi() ?? null
+}
+
+/** 重新載入事件 */
+function refetch () {
+  calendarApi()?.refetchEvents()
+}
+
+/** @type {import('vue').ShallowRef<CalendarOptions>} */
+const options = shallowRef({
+  plugins: [resourceTimeGridPlugin, timeGridPlugin, dayGridPlugin, listPlugin, interactionPlugin],
+  locale: zhTwLocale,
+  initialView: 'resourceTimeGridFourDay',
+  initialDate: queryDate(),
+  headerToolbar: {
+    left: 'today prev,next',
+    center: 'title',
+    right: 'resourceTimeGridFourDay,resourceTimeGridDay,timeGridWeek,dayGridMonth,listWeek'
+  },
+  views: {
+    resourceTimeGridFourDay: { type: 'resourceTimeGrid', duration: { days: 7 }, buttonText: '空間近五天' },
+    resourceTimeGridDay: { buttonText: '空間單日' }
+  },
+  hiddenDays: [0, 6],
+  height: 'auto',
+  slotMinTime: '08:00:00',
+  slotMaxTime: '22:00:00',
+  slotDuration: '00:10:00',
+  slotLabelInterval: '01:00',
+  firstDay: 1,
+  navLinks: true,
+  nowIndicator: true,
+  selectable: true,
+  selectMirror: true,
+  editable: true,
+  eventResizableFromStart: false,
+  datesAboveResources: true,
+  resourceAreaHeaderContent: '空間名稱',
+  eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
+  slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
+
+  resources: (_info, success, failure) => {
+    api.get('/rooms')
+      .then(r => {
+        const list = /** @type {{ id: number, title: string }[]} */ (r.data)
+        rooms.value = list.map(x => ({ id: x.id, title: x.title }))
+        success(list.map(x => ({ id: String(x.id), title: x.title })))
+      })
+      .catch((/** @type {unknown} */ err) => {
+        message.error(errorMessage(err, '無法載入空間'))
+        failure(err instanceof Error ? err : new Error('無法載入空間'))
+      })
+  },
+
+  events: (info, success, failure) => {
+    api.get('/events', { params: { start: info.start.toISOString(), end: info.end.toISOString() } })
+      .then(r => {
+        const list = /** @type {EventDto[]} */ (r.data)
+        success(list.map(e => ({
+          id: String(e.id),
+          title: e.title,
+          start: e.start,
+          end: e.end ?? undefined,
+          allDay: e.allDay,
+          resourceId: e.resourceId === null ? undefined : String(e.resourceId),
+          backgroundColor: e.color ?? palette.sage,
+          borderColor: e.color ?? palette.sage,
+          textColor: e.textColor ?? '#FFFFFF',
+          editable: e.editable,
+          extendedProps: { content: e.content ?? '' }
+        })))
+      })
+      .catch((/** @type {unknown} */ err) => {
+        message.error(errorMessage(err, '無法載入行事曆'))
+        failure(err instanceof Error ? err : new Error('無法載入行事曆'))
+      })
+  },
+
+  // 滑過顯示備註
+  eventDidMount: (arg) => {
+    const content = /** @type {string} */ (arg.event.extendedProps.content ?? '')
+    arg.el.setAttribute('title', content || arg.event.title)
+  },
+
+  // 選取時段 → 新增
+  select: (arg) => {
+    selection.value = {
+      start: arg.start,
+      end: arg.end,
+      allDay: arg.allDay,
+      roomId: arg.resource ? Number(arg.resource.id) : null
+    }
+    showCreate.value = true
+    calendarApi()?.unselect()
+  },
+
+  // 點事件 → 資訊
+  eventClick: (arg) => {
+    arg.jsEvent.preventDefault()
+    infoEventId.value = Number(arg.event.id)
+    showInfo.value = true
+  },
+
+  // 拖拉／調整長度 → 更新；失敗還原
+  eventChange: (arg) => {
+    const resources = arg.event.getResources()
+    api.patch(`/events/${arg.event.id}`, {
+      start: arg.event.start ? arg.event.start.toISOString() : null,
+      end: arg.event.end ? arg.event.end.toISOString() : null,
+      allDay: arg.event.allDay,
+      resourceId: resources.length > 0 ? Number(resources[0].id) : null
+    }).then(() => {
+      message.success('已更新時間')
+    }).catch((/** @type {unknown} */ err) => {
+      arg.revert()
+      message.error(errorMessage(err))
+    })
+  }
+})
+
+// 已在本頁時點了另一則通知（?date= 改變）→ 跳到該日
+watch(() => route.query.date, () => {
+  const d = queryDate()
+  if (d) calendarApi()?.gotoDate(d)
+})
+
+onMounted(() => {
+  const d = queryDate()
+  if (d) calendarApi()?.gotoDate(d)
+})
+
+/** @param {number} _id */
+function onDeleted (_id) {
+  refetch()
+}
+</script>
+
 <template>
-  <div class="page"><div class="page-head"><h1>CalendarView</h1></div></div>
+  <div class="page calendar-page">
+    <div class="page-head">
+      <div>
+        <h1>行事曆</h1>
+        <div class="sub">拖曳空白時段即可新增事件；可拖拉事件調整時間或空間</div>
+      </div>
+    </div>
+    <n-card class="card-soft cal-card" :content-style="{ padding: '16px 18px 20px' }">
+      <full-calendar ref="calendarRef" :options="options" />
+    </n-card>
+
+    <event-create-modal v-model:show="showCreate" :selection="selection" :rooms="rooms" @created="refetch" />
+    <event-info-modal v-model:show="showInfo" :event-id="infoEventId" :rooms="rooms" @deleted="onDeleted" />
+  </div>
 </template>
+
+<style scoped>
+.calendar-page { max-width: 1600px; }
+
+/* FullCalendar 套用「溫和專業」配色 */
+.cal-card :deep(.fc) {
+  --fc-border-color: #EEEBE4;
+  --fc-page-bg-color: #FFFFFF;
+  --fc-neutral-bg-color: #FBFAF7;
+  --fc-neutral-text-color: var(--c-ink-muted);
+  --fc-today-bg-color: rgba(230, 239, 234, 0.55);
+  --fc-now-indicator-color: #C2554B;
+  --fc-highlight-color: rgba(91, 140, 122, 0.16);
+  --fc-event-bg-color: #5B8C7A;
+  --fc-event-border-color: #5B8C7A;
+  --fc-list-event-hover-bg-color: #F6F9F7;
+  --fc-button-bg-color: #FFFFFF;
+  --fc-button-border-color: #E5E1D8;
+  --fc-button-text-color: #2F3A36;
+  --fc-button-hover-bg-color: #F6F9F7;
+  --fc-button-hover-border-color: #D8D3C8;
+  --fc-button-active-bg-color: #E6EFEA;
+  --fc-button-active-border-color: #5B8C7A;
+  font-size: 14px;
+  color: var(--c-ink);
+}
+.cal-card :deep(.fc .fc-toolbar.fc-header-toolbar) { margin-bottom: 16px; gap: 8px; flex-wrap: wrap; }
+.cal-card :deep(.fc .fc-toolbar-title) { font-size: 19px; font-weight: 600; letter-spacing: 0.02em; }
+.cal-card :deep(.fc .fc-button) {
+  border-radius: 10px;
+  font-weight: 500;
+  padding: 6px 12px;
+  box-shadow: none !important;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.cal-card :deep(.fc .fc-button-group > .fc-button) { border-radius: 0; }
+.cal-card :deep(.fc .fc-button-group > .fc-button:first-child) { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
+.cal-card :deep(.fc .fc-button-group > .fc-button:last-child) { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+.cal-card :deep(.fc .fc-button-primary:not(:disabled).fc-button-active) { color: #4A7465; font-weight: 600; }
+.cal-card :deep(.fc .fc-button:focus-visible) { outline: 2px solid #5B8C7A; outline-offset: 1px; }
+.cal-card :deep(.fc .fc-col-header-cell-cushion),
+.cal-card :deep(.fc .fc-daygrid-day-number) { color: var(--c-ink-soft); text-decoration: none; font-weight: 500; }
+.cal-card :deep(.fc .fc-timegrid-slot-label-cushion) { color: var(--c-ink-muted); font-size: 12px; }
+.cal-card :deep(.fc .fc-timegrid-slot) { height: 1.1em; }
+.cal-card :deep(.fc-theme-standard .fc-scrollgrid) { border-radius: 12px; overflow: hidden; }
+.cal-card :deep(.fc .fc-event) { border-radius: 6px; padding: 1px 3px; cursor: pointer; }
+.cal-card :deep(.fc .fc-timegrid-event .fc-event-main) { padding: 2px 4px; }
+.cal-card :deep(.fc .fc-list-day-cushion) { background: #FBFAF7; }
+
+@media (max-width: 768px) {
+  .cal-card :deep(.fc .fc-toolbar.fc-header-toolbar) { flex-direction: column; align-items: stretch; }
+  .cal-card :deep(.fc .fc-toolbar-chunk) { display: flex; justify-content: center; flex-wrap: wrap; }
+}
+</style>

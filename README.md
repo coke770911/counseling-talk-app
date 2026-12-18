@@ -9,24 +9,27 @@
 | Node.js | 24 以上（`package.json` 的 `engines`） |
 | Web 框架 | Express 5 |
 | ORM | Sequelize 6 + tedious（SQL Server） |
-| 頁面 | Pug 伺服器端產生（之後改為 Vue，編譯後由同一個 port 提供） |
-| 前端程式庫 | Bootstrap 5、Tabulator、FullCalendar、SweetAlert2、axios |
+| 前端 | Vue 3 + Vite + Naive UI + FullCalendar（`frontend/`），建置後由 Express 同一個 port 提供 |
 | 認證 | JWT（httpOnly cookie）+ 可撤銷的 refresh token，登入驗證走校內 REST API |
 | 型別 | JSDoc + `// @ts-check`，外部輸入用 zod 驗證，`npm run typecheck` 檢查 |
-| 測試 | `node:test` + 記憶體 SQLite（`sqlite3` 只在開發依賴） |
+| 測試 | `node:test`：記憶體 SQLite（`npm test`）或 SQL Server 測試庫（`npm run test:mssql`） |
 
 正式機以 IIS 反向代理到 `http://localhost:8050`（見 `web.config`）。
 
 ## 目錄結構
 
 ```
-app.js                 Express 設定：靜態檔、/api/v1、頁面路由、錯誤處理
-bin/www                啟動 HTTP 伺服器
+app.js                 Express 設定：/api/v1、提供 Vue 前端（frontend/dist）、舊網址轉址、錯誤處理
+bin/www                啟動 HTTP 伺服器與通知定時工作
 lib/
   auth/tokens.js       JWT 簽發驗證、refresh token 輪替與撤銷
-  auth/middleware.js   requireApiAuth / requirePageAuth / requireRole / CSRF 檢查
+  auth/middleware.js   requireApiAuth / requireRole / CSRF 檢查
+  captcha.js           登入圖形驗證碼（4 碼數字，SVG 筆畫）
+  rateLimit.js         每 IP 次數限制
+  notify.js            發送站內通知
+  jobs/notifications.js 晤談紀錄待填檢查、清除 90 天前通知（每小時）
   errors.js            ApiError 與常用錯誤
-  errorHandler.js      錯誤轉成 problem+json（API）或錯誤頁（頁面）
+  errorHandler.js      錯誤轉成 problem+json
   validate.js          zod 驗證與共用欄位
   respond.js           統一成功回應 { data, meta }
   roles.js             角色代碼
@@ -34,12 +37,18 @@ lib/
   dbConfig.js          資料庫連線設定（讀 .env，程式與 sequelize-cli 共用）
 services/authApi.js    校內帳號密碼驗證 API
 routes/api/v1/         RESTful API（JSON）
-routes/*.js            頁面與 modal 片段（伺服器端產生）
 models/                Sequelize 模型；types.js 為 JSDoc 型別
 migrations/            資料庫異動
-views/                 Pug 樣板
-public/                靜態檔（vanilla.js 含 api、formToObject 等共用工具）
+scripts/test-db/       SQL Server 測試庫建立與測試執行
 test/                  API 測試
+frontend/              Vue 前端（Vite 專案）
+  src/api/client.js    呼叫 /api/v1（problem+json 錯誤、401 導回登入）
+  src/auth.js          目前登入者
+  src/router.js        前端路由與權限
+  src/theme.js         主題色彩（Naive UI themeOverrides）
+  src/layouts/         側欄版型
+  src/components/      通知鈴鐺、個人化設定、修改密碼、頁尾
+  src/views/           各功能頁面
 ```
 
 ## 安裝與執行
@@ -47,6 +56,12 @@ test/                  API 測試
 ```powershell
 npm ci
 ```
+
+```powershell
+npm run build
+```
+
+`npm run build` 會安裝前端套件並建置到 `frontend/dist`，Express 直接提供，正式機只需要一個 port。
 
 1. 複製 `.env.example` 為 `.env`，填入 `AUTH_API_KEY`、`JWT_SECRET`（產生方式寫在 `.env.example`）。
 2. 在 `.env` 填入資料庫連線（`DB_HOST`、`DB_NAME`、`DB_USER`、`DB_PASSWORD` 等），設定由 `lib/dbConfig.js` 讀取，程式與 sequelize-cli 共用。
@@ -56,16 +71,24 @@ npm ci
 npm start
 ```
 
-開發時（檔案變更自動重啟）：
+開發時開兩個終端機：後端（檔案變更自動重啟，port 8050）與前端（Vite，port 5173，`/api` 轉給 8050），瀏覽 http://localhost:5173：
 
 ```powershell
 npm run dev
+```
+
+```powershell
+npm run dev:web
 ```
 
 檢查型別與執行測試：
 
 ```powershell
 npm run typecheck
+```
+
+```powershell
+npm run typecheck:web
 ```
 
 ```powershell
@@ -114,12 +137,14 @@ npm test
 
 ## 登入與權杖
 
-- 登入：`POST /api/v1/auth/login`。先呼叫校內驗證 API；通過就以帳號比對本機使用者，沒通過則改比對本機密碼（本機專用帳號）。
+- 驗證碼：登入前先 `GET /api/v1/auth/captcha` 取得 4 碼數字圖形驗證碼（SVG，數字以筆畫繪製，不含文字）。答案只存在伺服器，2 分鐘有效、驗一次即作廢；每次送出登入後前端都會換新圖。
+- 登入：`POST /api/v1/auth/login`（`account`、`password`、`captchaId`、`captchaCode`）。先驗驗證碼（錯誤回 400，`errors.captchaCode`），再呼叫校內驗證 API；通過就以帳號比對本機使用者，沒通過則改比對本機密碼（本機專用帳號）。
 - 驗證服務故障時回 503「服務暫時無法使用」，不會當成密碼錯誤；帳號不存在、未開通、密碼錯誤都回同一訊息與 401，失敗回應時間至少 800ms。
 - Access token：JWT，15 分鐘，cookie `at`。Refresh token：隨機字串，7 天，cookie `rt`，資料庫只存 SHA-256 雜湊。兩者皆 `httpOnly`、`SameSite=Strict`。
 - Access token 過期時，伺服器會自動用 refresh token 換發（前端不用處理）；每次換發都輪替 refresh token，舊的在 30 秒寬限期後再被使用會視為外洩，整組撤銷。
 - 登出、改密碼、管理者停用帳號或調整權限時，該使用者的 refresh token 立即撤銷。
-- CSRF：API 的寫入類請求必須帶 `X-Requested-With: XMLHttpRequest`（`vanilla.js` 的 `api` 已自動帶上）。
+- 速率限制：每個 IP 每 5 分鐘登入最多 30 次、取驗證碼最多 60 次，超過回 429 與 `Retry-After`。
+- CSRF：API 的寫入類請求必須帶 `X-Requested-With: XMLHttpRequest`（前端 `src/api/client.js` 已自動帶上）。
 
 ## API 規範（/api/v1）
 
@@ -133,20 +158,22 @@ npm test
 
 | 狀態碼 | 意義 |
 |---|---|
-| 400 | 請求格式錯誤 |
+| 400 | 請求格式錯誤、驗證碼錯誤 |
 | 401 | 未登入或登入已逾時 |
 | 403 | 權限不足、缺少 `X-Requested-With` |
 | 404 | 找不到資料 |
 | 409 | 資料重複或狀態衝突 |
 | 422 | 欄位驗證失敗 |
+| 429 | 次數過多（登入、取驗證碼） |
 | 503 | 外部服務故障 |
 
 ### 端點一覽
 
 | 資源 | 端點 | 權限 |
 |---|---|---|
-| 認證 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | login/logout 不需登入 |
+| 認證 | `GET /auth/captcha`、`POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | captcha/login/logout 不需登入 |
 | 個人設定 | `GET/PATCH /me/preferences`、`PUT /me/password` | 本人 |
+| 站內通知 | `GET /me/notifications?unreadOnly=&page=&pageSize=`、`GET /me/notifications/unread-count`、`POST /me/notifications/:id/read`、`POST /me/notifications/read-all` | 本人 |
 | 參考資料 | `GET /lookups/levels`、`processes`、`identities`、`sources`、`close-items`、`themes?parentId=`、`staff` | 登入者（快取 5 分鐘） |
 | 空間 | `GET /rooms[?includeDisabled=true]`、`GET /rooms/:id`、`POST /rooms`、`PATCH/DELETE /rooms/:id` | 讀取：登入者；寫入與 includeDisabled：管理者 |
 | 行事曆 | `GET /events?start=&end=`、`GET /events/:id`、`POST /events`（`weekrepeat` 0～52）、`PATCH/DELETE /events/:id` | 改刪：管理者、個管員、建立者、被指派心理師 |
@@ -160,6 +187,20 @@ npm test
 
 （以上路徑皆以 `/api/v1` 開頭）
 
+## 站內通知
+
+右上角鈴鐺每 60 秒更新未讀數，通知保留 90 天。操作者本人不會收到自己造成的通知。
+
+| 種類 | 何時發送 | 收件者 |
+|---|---|---|
+| 個案指派 | 建立個案、改派心理師、行事曆排程時指派 | 被指派的心理師 |
+| 新增排程 | 替別人新增行事曆事件（每週重複只發一則） | 被指派的心理師 |
+| 排程異動／取消 | 事件時間或空間變更、事件刪除 | 被指派的心理師與建立者 |
+| 個案結案 | 建立結案紀錄 | 個管員與心理師 |
+| 紀錄待填 | 晤談已結束、事件未連結紀錄且心理師當天沒有該個案紀錄（每小時檢查最近 7 天，每個事件只通知一次） | 被指派的心理師 |
+
+從行事曆事件填寫晤談紀錄時會帶 `calendarId`，紀錄建立後該事件的 `talkId` 會指向紀錄（`0` 表示尚未連結）。
+
 ## 角色
 
 | 代碼 | 名稱（依程式行為） | 範圍 |
@@ -171,13 +212,14 @@ npm test
 
 ## 資料庫異動
 
-本次新增三個 migration：
+階段一、三新增的 migration：
 
 | 檔案 | 內容 |
 |---|---|
 | `20261219000001-add-token-version-to-user-data.js` | `UserData.tokenVersion` |
 | `20261219000002-create-refresh-token.js` | `RefreshTokens` 資料表 |
 | `20261219000003-add-unique-indexes.js` | 唯一索引（防重複建立）。**執行前請先用檔案內的檢查 SQL 確認既有資料沒有重複** |
+| `20261219000004-create-notification.js` | `Notifications` 資料表（站內通知） |
 
 ```powershell
 npx sequelize-cli db:migrate --env production
@@ -190,4 +232,5 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261219（階段三）前端改為 Vue 3 + Naive UI 單頁應用，新風格；登入加入圖形驗證碼與次數限制；新增站內通知；移除 Pug 頁面
 - 20261219 升級 Node.js 24、Express 5；登入改用校內 REST API；session 改為 JWT；API 改為 RESTful（/api/v1）；修正非同步與 ORM 用法；加入 JSDoc 型別檢查與 API 測試
