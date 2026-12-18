@@ -12,6 +12,7 @@ import {
 } from 'naive-ui'
 import { Printer, ArrowLeft, Pencil } from '@vicons/tabler'
 import { api, ApiError, errorMessage } from '../../api/client.js'
+import { can } from '../../auth.js'
 import { lookups, toOptions } from '../../composables/lookups.js'
 import { formatDate } from '../../utils/format.js'
 
@@ -68,7 +69,9 @@ const texts = ref({ evaluationAnalysis: '', targetAchievement: '', processed: ''
 const caseId = computed(() => Number(route.params.id))
 const isClosed = computed(() => caseRow.value?.isClose === true)
 /** 是否顯示可編輯表單 */
-const formMode = computed(() => !isClosed.value || editing.value)
+/** 具備結案權限才顯示填寫／修改表單 */
+const canClose = computed(() => can('case.close'))
+const formMode = computed(() => canClose.value && (!isClosed.value || editing.value))
 
 const talkRange = computed(() => {
   if (talks.value.length === 0) return '—'
@@ -240,7 +243,7 @@ function onPrint () { window.print() }
         </div>
       </div>
       <n-space v-if="!loading && !loadError && isClosed && closure && !editing">
-        <n-button attr-type="button" @click="startEdit">
+        <n-button v-if="canClose" attr-type="button" @click="startEdit">
           <template #icon><n-icon><pencil /></n-icon></template>修改
         </n-button>
         <n-button attr-type="button" type="primary" @click="onPrint">
@@ -271,6 +274,9 @@ function onPrint () { window.print() }
           </div>
         </div>
 
+        <n-alert v-if="!isClosed && !canClose" type="info" :show-icon="false" class="gap no-print">
+          你的角色沒有結案權限，請洽個管員。
+        </n-alert>
         <n-alert v-if="!isClosed && talks.length === 0" type="warning" :show-icon="false" class="gap no-print">
           此個案尚未有晤談紀錄，無法結案。
         </n-alert>

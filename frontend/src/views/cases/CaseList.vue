@@ -10,7 +10,7 @@ import {
 } from 'naive-ui'
 import { Search, Plus, Pencil, Trash, Notes, FileCheck, Eye } from '@vicons/tabler'
 import { api, errorMessage } from '../../api/client.js'
-import { isAdmin, isManager } from '../../auth.js'
+import { can } from '../../auth.js'
 import { formatDateTime } from '../../utils/format.js'
 import CaseEditModal from './CaseEditModal.vue'
 
@@ -59,7 +59,7 @@ function openFromQuery () {
   const id = typeof raw === 'string' ? Number(raw) : NaN
   if (!Number.isInteger(id) || id <= 0) return
   editingId.value = id
-  modalReadonly.value = !isManager.value
+  modalReadonly.value = !can('case.edit')
   showModal.value = true
   void router.replace({ query: { ...route.query, open: undefined } })
 }
@@ -79,7 +79,7 @@ function onCreate () {
 /** @param {CaseRow} row */
 function onEdit (row) {
   editingId.value = row.id
-  modalReadonly.value = !isManager.value || row.isClose
+  modalReadonly.value = !can('case.edit') || row.isClose
   showModal.value = true
 }
 
@@ -185,9 +185,9 @@ const columns = computed(() => [
       } else {
         btns.push(h(NButton, { size: 'small', type: 'primary', secondary: true, attrType: 'button', onClick: () => router.push({ path: '/talks/new', query: { caseId: String(r.id) } }) },
           { default: () => '晤談', icon: () => h(NIcon, null, { default: () => h(Notes) }) }))
-        if ((r.hasTalkRecord?.length ?? 0) > 0) btns.push(iconBtn('結案', FileCheck, () => router.push(`/cases/${r.id}/closure`)))
-        btns.push(iconBtn(isManager.value ? '修改' : '個案資料', isManager.value ? Pencil : Eye, () => onEdit(r)))
-        if (isAdmin.value) btns.push(iconBtn('刪除', Trash, () => onDelete(r), 'error'))
+        if ((r.hasTalkRecord?.length ?? 0) > 0 && can('case.close')) btns.push(iconBtn('結案', FileCheck, () => router.push(`/cases/${r.id}/closure`)))
+        btns.push(iconBtn(can('case.edit') ? '修改' : '個案資料', can('case.edit') ? Pencil : Eye, () => onEdit(r)))
+        if (can('case.delete')) btns.push(iconBtn('刪除', Trash, () => onDelete(r), 'error'))
       }
       btns.push(iconBtn('晤談紀錄清單', Notes, () => router.push({ path: '/talks', query: { caseId: String(r.id) } })))
       return h(NSpace, { size: 2, wrap: false, align: 'center' }, { default: () => btns })
@@ -208,7 +208,7 @@ const summary = computed(() => {
         <h1>個案追蹤</h1>
         <div class="sub">{{ summary }}</div>
       </div>
-      <n-button v-if="isManager" type="primary" attr-type="button" @click="onCreate">
+      <n-button v-if="can('case.create')" type="primary" attr-type="button" @click="onCreate">
         <template #icon><n-icon><plus /></n-icon></template>
         新增個案
       </n-button>

@@ -15,7 +15,13 @@ module.exports = (sequelize, DataTypes) => {
     }
   }
   UserAuth.init({
-    titleName: DataTypes.STRING
+    titleName: DataTypes.STRING,
+    // 角色說明
+    description: DataTypes.STRING(200),
+    // 資料範圍：all／managed／assigned（見 lib/access.js）
+    dataScope: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'assigned' },
+    // 權限項目，逗號分隔（見 lib/access.js）
+    permissions: { type: DataTypes.STRING(1000), allowNull: false, defaultValue: '' }
   }, {
     sequelize,
     paranoid: true,

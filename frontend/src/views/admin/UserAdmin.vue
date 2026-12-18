@@ -69,7 +69,7 @@ const form = ref({ account: '', username: '', password: '', color: '#5B8C7A', te
 const saving = ref(false)
 const formError = ref('')
 
-/** 修改的是自己：不可停用、不可拿掉管理者權限 */
+/** 修改的是自己：不可停用、不可改自己的角色（避免失去管理權限） */
 const isSelf = computed(() => editing.value !== null && editing.value.id === auth.user?.id)
 
 function openCreate () {
@@ -101,9 +101,9 @@ async function onSubmit () {
   const f = form.value
   if (editing.value === null && f.account.trim() === '') { formError.value = '請輸入帳號'; return }
   if (f.username.trim() === '') { formError.value = '請輸入姓名'; return }
-  if (f.userauthId === null) { formError.value = '請選擇權限'; return }
+  if (f.userauthId === null) { formError.value = '請選擇角色'; return }
   if (f.password !== '' && f.password.length < 8) { formError.value = '密碼至少 8 個字元'; return }
-  if (isSelf.value && (f.isDisabled || f.userauthId !== ROLE.ADMIN)) { formError.value = '不可停用自己或移除自己的管理者權限'; return }
+  if (isSelf.value && (f.isDisabled || f.userauthId !== editing.value?.userauthId)) { formError.value = '不可停用自己或變更自己的角色'; return }
 
   saving.value = true
   const common = {
@@ -147,7 +147,7 @@ async function onExport () {
     await exportXlsx(rows, [
       { title: '帳號', key: 'account' },
       { title: '姓名', key: 'username' },
-      { title: '系統身份', key: 'titleName', width: 14 },
+      { title: '角色', key: 'titleName', width: 14 },
       { title: '狀態', key: 'status', width: 8 },
       { title: '最後變更日期', key: 'updatedAt', width: 20 }
     ], '權限清單.xlsx')
@@ -167,7 +167,7 @@ const columns = [
     render: (r) => r.id === auth.user?.id ? h('span', null, [r.username, h(NTag, { size: 'tiny', bordered: false, style: 'margin-left: 6px' }, { default: () => '我' })]) : r.username
   },
   { title: '行事曆顏色', key: 'color', width: 120, render: (r) => h(ColorSwatch, { color: r.color ?? '', textColor: r.textColor ?? '', label: r.username.slice(0, 4) }) },
-  { title: '系統身份', key: 'userauthId', sorter: (a, b) => a.userauthId - b.userauthId, render: (r) => r.UserAuth?.titleName ?? '' },
+  { title: '角色', key: 'userauthId', sorter: (a, b) => a.userauthId - b.userauthId, render: (r) => r.UserAuth?.titleName ?? '' },
   {
     title: '狀態', key: 'isDisabled', width: 90,
     render: (r) => h(NTag, { size: 'small', type: r.isDisabled ? 'default' : 'success', bordered: false }, { default: () => (r.isDisabled ? '停用' : '啟用') })
@@ -187,8 +187,8 @@ const rowClass = (r) => (r.isDisabled ? 'row-disabled' : '')
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>權限設定</h1>
-        <div class="sub">變更權限、停用或重設密碼後，該使用者在所有裝置上的登入會立即失效</div>
+        <h1>使用者管理</h1>
+        <div class="sub">變更角色、停用或重設密碼後，該使用者在所有裝置上的登入會立即失效</div>
       </div>
       <n-space>
         <n-button attr-type="button" :loading="exporting" :disabled="exporting || users.length === 0" @click="onExport">
@@ -231,7 +231,7 @@ const rowClass = (r) => (r.isDisabled ? 'row-disabled' : '')
             <n-form-item label="姓名" required>
               <n-input v-model:value="form.username" :maxlength="20" />
             </n-form-item>
-            <n-form-item label="權限" required>
+            <n-form-item label="角色" required>
               <n-select v-model:value="form.userauthId" :options="roleOptions" :disabled="isSelf" />
             </n-form-item>
             <n-form-item :label="editing === null ? '本機密碼（選填）' : '重設本機密碼（留空表示不變更）'">
@@ -254,7 +254,7 @@ const rowClass = (r) => (r.isDisabled ? 'row-disabled' : '')
             <n-form-item label="停用帳號">
               <n-space align="center">
                 <n-switch v-model:value="form.isDisabled" :disabled="isSelf" />
-                <span v-if="isSelf" class="muted hint">不可停用自己或移除自己的管理者權限</span>
+                <span v-if="isSelf" class="muted hint">不可停用自己或變更自己的角色</span>
               </n-space>
             </n-form-item>
           </n-form>

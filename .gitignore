@@ -64,5 +64,5 @@ typings/
 config/
 
 sessions
-# Vue 前端建置輸出（部署時以 npm run build 產生）
-frontend/dist/
+# Vue 前端建置輸出（frontend/ 編譯到 public/，部署時以 npm run build 產生）
+public/

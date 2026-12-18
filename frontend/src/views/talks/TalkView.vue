@@ -13,7 +13,7 @@ import {
 } from 'naive-ui'
 import { Printer, Trash, DeviceFloppy, ArrowLeft } from '@vicons/tabler'
 import { api, ApiError, errorMessage } from '../../api/client.js'
-import { auth, isAdmin } from '../../auth.js'
+import { auth, can } from '../../auth.js'
 import { lookups } from '../../composables/lookups.js'
 import { formatDateTime, formatDate } from '../../utils/format.js'
 import LevelBadge from './LevelBadge.vue'
@@ -93,7 +93,7 @@ const canEdit = computed(() => {
   if (isNew.value) return caseInfo.value !== null && !caseInfo.value.isClose
   const r = record.value
   if (r === null) return false
-  if (isAdmin.value) return true
+  if (can('talk.manageAll')) return true
   const closed = caseInfo.value?.isClose ?? r.refCase?.isClose ?? false
   return r.keyinUser === auth.user?.account && !closed
 })

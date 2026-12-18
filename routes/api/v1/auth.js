@@ -11,6 +11,7 @@ const db = require('../../../models')
 const { verifyCredentials } = require('../../../services/authApi')
 const tokens = require('../../../lib/auth/tokens')
 const { requireApiAuth, getPrincipal } = require('../../../lib/auth/middleware')
+const { loadRoleAccess } = require('../../../lib/access')
 const { ApiError } = require('../../../lib/errors')
 const { ok, noContent } = require('../../../lib/respond')
 const { z, parse } = require('../../../lib/validate')
@@ -60,11 +61,20 @@ async function findActiveUser (where) {
 }
 
 /**
- * 回傳給前端的登入者資訊
+ * 回傳給前端的登入者資訊（含角色的資料範圍與權限，前端依此顯示功能）
  * @param {import('../../../lib/auth/tokens').Principal} p
  */
-function publicUser (p) {
-  return { id: p.id, account: p.account, username: p.username, titleName: p.titleName, role: p.role }
+async function publicUser (p) {
+  const access = await loadRoleAccess(p.role)
+  return {
+    id: p.id,
+    account: p.account,
+    username: p.username,
+    titleName: access?.titleName ?? p.titleName,
+    role: p.role,
+    dataScope: access?.dataScope ?? 'assigned',
+    permissions: access === null ? [] : [...access.permissions]
+  }
 }
 
 // 取得驗證碼（每次送出登入後，前端都要重新取一張）
@@ -122,7 +132,7 @@ router.post('/login', loginLimiter, async (req, res) => {
   }
 
   const principal = await tokens.issueLoginTokens(res, user.get({ plain: true }), req.get('user-agent'))
-  ok(res, publicUser(principal))
+  ok(res, await publicUser(principal))
 })
 
 // 登出：撤銷 refresh token、清除 cookie（未登入也回 204）
@@ -136,8 +146,8 @@ router.post('/logout', async (req, res) => {
 })
 
 // 目前登入者
-router.get('/me', requireApiAuth, (req, res) => {
-  ok(res, publicUser(getPrincipal(res)))
+router.get('/me', requireApiAuth, async (req, res) => {
+  ok(res, await publicUser(getPrincipal(res)))
 })
 
 module.exports = router

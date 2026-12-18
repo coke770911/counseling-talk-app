@@ -8,7 +8,6 @@
 const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
-const { ROLE } = require('../../../lib/roles')
 const { getPrincipal } = require('../../../lib/auth/middleware')
 const { notFound, forbidden, unprocessable } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
@@ -21,7 +20,7 @@ const router = express.Router()
 /** 每週重複的上限（週數） */
 const MAX_WEEK_REPEAT = 52
 
-/** @typedef {import('../../../lib/auth/tokens').Principal} Principal */
+/** @typedef {import('../../../lib/auth/middleware').Actor} Principal */
 /** @typedef {import('../../../models/types').CalendarAttrs} CalendarAttrs */
 /** @typedef {import('../../../models/types').UserDataAttrs} UserDataAttrs */
 
@@ -76,13 +75,13 @@ const PatchBody = z.object({
 }).partial()
 
 /**
- * 可否修改／刪除事件：管理者、個管員（排程者）、建立者、被指派的心理師
+ * 可否修改／刪除事件：具備 event.manageAll 權限、建立者、被指派的心理師
  * @param {Principal} p
  * @param {Pick<CalendarAttrs, 'creator' | 'caseAssign'>} ev
  * @returns {boolean}
  */
 function canModify (p, ev) {
-  return p.role === ROLE.ADMIN || p.role === ROLE.CASE_MANAGER || ev.creator === p.account || ev.caseAssign === p.account
+  return p.permissions.has('event.manageAll') || ev.creator === p.account || ev.caseAssign === p.account
 }
 
 /** 查詢事件時一併取得指派心理師的顏色 */

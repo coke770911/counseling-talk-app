@@ -8,8 +8,9 @@
 const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
-const { ROLE, SYSTEM_USER_ID } = require('../../../lib/roles')
-const { requireRole, getPrincipal } = require('../../../lib/auth/middleware')
+const { SYSTEM_USER_ID } = require('../../../lib/roles')
+const { loadRoleAccess } = require('../../../lib/access')
+const { requirePermission, getPrincipal } = require('../../../lib/auth/middleware')
 const { revokeAllForUser } = require('../../../lib/auth/tokens')
 const { legacyHash } = require('../../../lib/password')
 const { notFound, conflict, forbidden, unprocessable } = require('../../../lib/errors')
@@ -18,7 +19,7 @@ const { z, parse, id, bool, requiredText, color } = require('../../../lib/valida
 
 const router = express.Router()
 
-router.use(requireRole(ROLE.ADMIN))
+router.use(requirePermission('user.manage'))
 
 /** 回傳給前端的欄位（不含密碼雜湊） */
 const PUBLIC_ATTRS = /** @type {const} */ (['id', 'account', 'username', 'color', 'textColor', 'userauthId', 'isDisabled', 'isDisabledName', 'updatedAt', 'updatedLocal'])
@@ -119,7 +120,10 @@ router.patch('/:id', async (req, res) => {
   // 避免管理者把自己鎖在外面
   if (userId === me.id) {
     if (body.isDisabled === true) throw forbidden('不可停用自己的帳號')
-    if (body.userauthId !== undefined && body.userauthId !== ROLE.ADMIN) throw forbidden('不可移除自己的管理權限')
+    if (body.userauthId !== undefined && body.userauthId !== me.role) {
+      const target = await loadRoleAccess(body.userauthId)
+      if (target !== null && !target.permissions.has('user.manage')) throw forbidden('不可把自己改成沒有「使用者與角色管理」權限的角色')
+    }
   }
   if (body.userauthId !== undefined) await assertRoleExists(body.userauthId)
 

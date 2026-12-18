@@ -5,8 +5,14 @@
 import { reactive, computed } from 'vue'
 import { api, ApiError } from './api/client.js'
 
-/** 角色代碼（與後端 lib/roles.js 一致） */
+/** 預設角色代碼（新增使用者時的預設值；實際權限以角色設定為準） */
 export const ROLE = /** @type {const} */ ({ ADMIN: 1, CASE_MANAGER: 2, COUNSELOR: 3, INTERN: 4 })
+
+/**
+ * 權限項目（與後端 lib/access.js 一致）
+ * @typedef {'case.create' | 'case.edit' | 'case.delete' | 'case.close' | 'talk.manageAll' | 'event.manageAll' | 'report.full' | 'room.manage' | 'user.manage'} Permission
+ */
+/** @typedef {'all' | 'managed' | 'assigned'} DataScope */
 
 /**
  * @typedef {object} CurrentUser
@@ -14,7 +20,9 @@ export const ROLE = /** @type {const} */ ({ ADMIN: 1, CASE_MANAGER: 2, COUNSELOR
  * @property {string} account
  * @property {string} username
  * @property {string} titleName
- * @property {number} role
+ * @property {number} role 角色 id
+ * @property {DataScope} dataScope 資料範圍
+ * @property {Permission[]} permissions 權限
  */
 
 export const auth = reactive({
@@ -24,8 +32,17 @@ export const auth = reactive({
   checked: false
 })
 
-export const isAdmin = computed(() => auth.user?.role === ROLE.ADMIN)
-export const isManager = computed(() => auth.user?.role === ROLE.ADMIN || auth.user?.role === ROLE.CASE_MANAGER)
+/**
+ * 目前登入者是否具備權限（畫面顯示用；後端另有檢查）
+ * @param {Permission} perm
+ * @returns {boolean}
+ */
+export function can (perm) {
+  return auth.user?.permissions.includes(perm) ?? false
+}
+
+/** 是否可進入系統設定（任一管理權限） */
+export const canAdmin = computed(() => can('user.manage') || can('room.manage'))
 
 /**
  * 向伺服器確認登入狀態（cookie 由瀏覽器自動帶）

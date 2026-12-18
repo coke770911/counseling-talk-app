@@ -8,8 +8,7 @@
 const express = require('express')
 const { QueryTypes } = require('sequelize')
 const db = require('../../../models')
-const { ROLE } = require('../../../lib/roles')
-const { requireRole } = require('../../../lib/auth/middleware')
+const { requirePermission } = require('../../../lib/auth/middleware')
 const { ok } = require('../../../lib/respond')
 const { z, parse } = require('../../../lib/validate')
 
@@ -43,19 +42,19 @@ router.get('/dept-talk-counts', async (req, res) => {
 })
 
 // 以下限 ADMIN
-router.get('/talk-records', requireRole(ROLE.ADMIN), async (req, res) => {
+router.get('/talk-records', requirePermission('report.full'), async (req, res) => {
   const q = parse(DateRange, req.query)
   const rows = await runProc('[dbo].[getTalkAllRecord] :sdate , :edate ;', { sdate: q.from, edate: q.to })
   ok(res, rows, { total: rows.length })
 })
 
-router.get('/cases', requireRole(ROLE.ADMIN), async (req, res) => {
+router.get('/cases', requirePermission('report.full'), async (req, res) => {
   const q = parse(DateRange, req.query)
   const rows = await runProc('[dbo].[getCaseAllRecord] :sdate , :edate ;', { sdate: q.from, edate: q.to })
   ok(res, rows, { total: rows.length })
 })
 
-router.get('/psy-leaves', requireRole(ROLE.ADMIN), async (req, res) => {
+router.get('/psy-leaves', requirePermission('report.full'), async (req, res) => {
   const q = parse(SemesterQuery, req.query)
   const rows = await runProc('[dbo].[getPsyLeaveRecord] :smtr ;', { smtr: q.semester })
   ok(res, rows, { total: rows.length })

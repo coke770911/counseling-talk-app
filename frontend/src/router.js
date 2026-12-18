@@ -1,10 +1,10 @@
 // @ts-check
 import { createRouter, createWebHistory } from 'vue-router'
-import { auth, loadCurrentUser } from './auth.js'
+import { auth, loadCurrentUser, can } from './auth.js'
 import { onUnauthorized } from './api/client.js'
 
 /**
- * meta.public：不需登入；meta.roles：限定角色；meta.title：頁面標題
+ * meta.public：不需登入；meta.perm：需要的權限；meta.title：頁面標題
  * @type {import('vue-router').RouteRecordRaw[]}
  */
 const routes = [
@@ -22,11 +22,12 @@ const routes = [
       { path: 'talks', name: 'talks', component: () => import('./views/talks/TalkList.vue'), meta: { title: '諮商紀錄' } },
       { path: 'talks/:id', name: 'talk', component: () => import('./views/talks/TalkView.vue'), meta: { title: '晤談紀錄' } },
       { path: 'reports/dept', name: 'report-dept', component: () => import('./views/reports/DeptReport.vue'), meta: { title: '學群系所統計' } },
-      { path: 'reports/talks', name: 'report-talks', component: () => import('./views/reports/TalkReport.vue'), meta: { title: '晤談紀錄查詢', roles: [1] } },
-      { path: 'reports/cases', name: 'report-cases', component: () => import('./views/reports/CaseReport.vue'), meta: { title: '個案紀錄查詢', roles: [1] } },
-      { path: 'reports/psy-leaves', name: 'report-psy-leaves', component: () => import('./views/reports/PsyLeaveReport.vue'), meta: { title: '心理假查詢', roles: [1] } },
-      { path: 'admin/users', name: 'admin-users', component: () => import('./views/admin/UserAdmin.vue'), meta: { title: '權限設定', roles: [1] } },
-      { path: 'admin/rooms', name: 'admin-rooms', component: () => import('./views/admin/RoomAdmin.vue'), meta: { title: '空間設定', roles: [1] } },
+      { path: 'reports/talks', name: 'report-talks', component: () => import('./views/reports/TalkReport.vue'), meta: { title: '晤談紀錄查詢', perm: 'report.full' } },
+      { path: 'reports/cases', name: 'report-cases', component: () => import('./views/reports/CaseReport.vue'), meta: { title: '個案紀錄查詢', perm: 'report.full' } },
+      { path: 'reports/psy-leaves', name: 'report-psy-leaves', component: () => import('./views/reports/PsyLeaveReport.vue'), meta: { title: '心理假查詢', perm: 'report.full' } },
+      { path: 'admin/users', name: 'admin-users', component: () => import('./views/admin/UserAdmin.vue'), meta: { title: '使用者管理', perm: 'user.manage' } },
+      { path: 'admin/roles', name: 'admin-roles', component: () => import('./views/admin/RoleAdmin.vue'), meta: { title: '角色管理', perm: 'user.manage' } },
+      { path: 'admin/rooms', name: 'admin-rooms', component: () => import('./views/admin/RoomAdmin.vue'), meta: { title: '空間設定', perm: 'room.manage' } },
       { path: 'notifications', name: 'notifications', component: () => import('./views/NotificationList.vue'), meta: { title: '通知' } }
     ]
   },
@@ -48,8 +49,8 @@ router.beforeEach(async (to) => {
     return true
   }
   if (!auth.user) return { name: 'login', query: { redirect: to.fullPath } }
-  const roles = /** @type {number[] | undefined} */ (to.meta.roles)
-  if (roles && !roles.includes(auth.user.role)) return { path: '/calendar' }
+  const perm = /** @type {import('./auth.js').Permission | undefined} */ (to.meta.perm)
+  if (perm !== undefined && !can(perm)) return { path: '/calendar' }
   return true
 })
 

@@ -22,7 +22,7 @@
  * }} UserDataAttrs
  */
 
-/** @typedef {Timestamps & { id: number, titleName: string }} UserAuthAttrs */
+/** @typedef {Timestamps & { id: number, titleName: string, dataScope?: string, permissions?: string | null, description?: string | null }} UserAuthAttrs */
 
 /**
  * @typedef {{

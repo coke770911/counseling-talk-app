@@ -6,7 +6,7 @@ import { NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NDropdown,
 import {
   CalendarEvent, Users, Folder, Notes, ChartBar, Settings, Logout, Lock, Palette, ChevronDown
 } from '@vicons/tabler'
-import { auth, isAdmin, logout } from '../auth.js'
+import { auth, can, canAdmin, logout } from '../auth.js'
 import NotificationBell from '../components/NotificationBell.vue'
 import PreferencesModal from '../components/PreferencesModal.vue'
 import PasswordModal from '../components/PasswordModal.vue'
@@ -38,7 +38,7 @@ const link = (to, text) => () => h(RouterLink, { to }, { default: () => text })
 const menuOptions = computed(() => {
   /** @type {import('naive-ui').MenuOption[]} */
   const reports = [{ key: '/reports/dept', label: link('/reports/dept', '學群系所統計') }]
-  if (isAdmin.value) {
+  if (can('report.full')) {
     reports.push(
       { key: '/reports/talks', label: link('/reports/talks', '晤談紀錄查詢') },
       { key: '/reports/cases', label: link('/reports/cases', '個案紀錄查詢') },
@@ -53,16 +53,17 @@ const menuOptions = computed(() => {
     { key: '/talks', label: link('/talks', '諮商紀錄'), icon: renderIcon(Notes) },
     { key: 'reports', label: '統計資料', icon: renderIcon(ChartBar), children: reports }
   ]
-  if (isAdmin.value) {
-    items.push({
-      key: 'admin',
-      label: '系統設定',
-      icon: renderIcon(Settings),
-      children: [
-        { key: '/admin/users', label: link('/admin/users', '權限設定') },
-        { key: '/admin/rooms', label: link('/admin/rooms', '空間設定') }
-      ]
-    })
+  if (canAdmin.value) {
+    /** @type {import('naive-ui').MenuOption[]} */
+    const admin = []
+    if (can('user.manage')) {
+      admin.push(
+        { key: '/admin/users', label: link('/admin/users', '使用者管理') },
+        { key: '/admin/roles', label: link('/admin/roles', '角色管理') }
+      )
+    }
+    if (can('room.manage')) admin.push({ key: '/admin/rooms', label: link('/admin/rooms', '空間設定') })
+    items.push({ key: 'admin', label: '系統設定', icon: renderIcon(Settings), children: admin })
   }
   return items
 })
@@ -70,7 +71,7 @@ const menuOptions = computed(() => {
 /** 目前頁面對應的選單項目（子頁面歸到上層） */
 const activeKey = computed(() => {
   const p = route.path
-  const keys = ['/calendar', '/members', '/cases', '/talks', '/reports/dept', '/reports/talks', '/reports/cases', '/reports/psy-leaves', '/admin/users', '/admin/rooms']
+  const keys = ['/calendar', '/members', '/cases', '/talks', '/reports/dept', '/reports/talks', '/reports/cases', '/reports/psy-leaves', '/admin/users', '/admin/roles', '/admin/rooms']
   return keys.find(k => p === k || p.startsWith(k + '/')) ?? null
 })
 

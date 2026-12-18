@@ -14,18 +14,13 @@ process.env.VITE_APP_VERSION = rootPkg.version
 process.env.VITE_BUILD_TIME = new Date().toISOString()
 process.env.VITE_BUILD_COMMIT = gitCommit()
 
-// 開發時：Vite 在 5173 提供前端，/api 轉給 Express（8050）
-// 正式環境：npm run build 輸出到 frontend/dist，由 Express 同一個 port 提供
+// 前端一律編譯到後端的 public/，由 Express 同一個 port（8050）提供；
+// 開發時以 vite build --watch 持續編譯（見根目錄 npm run dev）
 export default defineConfig({
   plugins: [vue()],
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': { target: 'http://localhost:8050', changeOrigin: false }
-    }
-  },
   build: {
-    outDir: 'dist',
+    outDir: '../public',
+    // 輸出目錄在 frontend/ 之外，需明確允許清空（public/ 只放建置結果）
     emptyOutDir: true,
     chunkSizeWarningLimit: 1500
   }

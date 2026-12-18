@@ -13,8 +13,7 @@
 const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
-const { ROLE, isCounselor } = require('../../../lib/roles')
-const { requireRole, getPrincipal } = require('../../../lib/auth/middleware')
+const { requirePermission, getPrincipal } = require('../../../lib/auth/middleware')
 const { notFound, conflict, unprocessable, ApiError } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, text, requiredText, themeIds } = require('../../../lib/validate')
@@ -23,7 +22,7 @@ const { notify } = require('../../../lib/notify')
 
 const router = express.Router()
 
-/** @typedef {import('../../../lib/auth/tokens').Principal} Principal */
+/** @typedef {import('../../../lib/auth/middleware').Actor} Principal */
 /** @typedef {import('../../../models/types').CaseRecordAttrs} CaseRecordAttrs */
 
 /** 清單回傳的個案欄位（與前端 Tabulator 對應） */
@@ -34,15 +33,14 @@ const CASE_ATTRIBUTES = [
 ]
 
 /**
- * 依角色限制可見的個案
+ * 依角色的資料範圍限制可見的個案
  * @param {Principal} p
  * @returns {import('sequelize').WhereOptions<CaseRecordAttrs>}
  */
 function scopeWhere (p) {
-  if (p.role === ROLE.ADMIN) return {}
-  if (p.role === ROLE.CASE_MANAGER) return { caseManage: p.account }
-  if (isCounselor(p.role)) return { caseAssign: p.account, isClose: false }
-  return { id: -1 }
+  if (p.dataScope === 'all') return {}
+  if (p.dataScope === 'managed') return { caseManage: p.account }
+  return { caseAssign: p.account, isClose: false }
 }
 
 /**
@@ -152,7 +150,7 @@ router.get('/', async (req, res) => {
       {
         association: 'hasTalkRecord',
         required: false,
-        where: isCounselor(p.role) ? { keyinUser: p.account } : undefined,
+        where: p.dataScope === 'assigned' ? { keyinUser: p.account } : undefined,
         include: [
           { association: 'refkeyinUser', attributes: ['username'] },
           { association: 'refProcess', attributes: ['content'] },
@@ -185,7 +183,7 @@ router.get('/:id', async (req, res) => {
 })
 
 // 建立個案（同一學生、同一來源只能有一筆未結案）
-router.post('/', async (req, res) => {
+router.post('/', requirePermission('case.create'), async (req, res) => {
   const body = parse(CaseCreate, req.body)
   const p = getPrincipal(res)
   await Promise.all([assertStaff(body.caseManage, 'caseManage'), assertStaff(body.caseAssign, 'caseAssign')])
@@ -229,7 +227,7 @@ router.post('/', async (req, res) => {
 })
 
 // 修改派案資料（總個管員、個管員）
-router.patch('/:id', requireRole(ROLE.ADMIN, ROLE.CASE_MANAGER), async (req, res) => {
+router.patch('/:id', requirePermission('case.edit'), async (req, res) => {
   const caseId = parse(id, req.params.id)
   const body = parse(CasePatch, req.body)
   const p = getPrincipal(res)
@@ -264,7 +262,7 @@ router.patch('/:id', requireRole(ROLE.ADMIN, ROLE.CASE_MANAGER), async (req, res
 })
 
 // 刪除個案（僅總個管員）
-router.delete('/:id', requireRole(ROLE.ADMIN), async (req, res) => {
+router.delete('/:id', requirePermission('case.delete'), async (req, res) => {
   const caseId = parse(id, req.params.id)
   const deleted = await db.CaseRecord.destroy({ where: { id: caseId } })
   if (deleted === 0) throw notFound('找不到個案')
@@ -286,7 +284,7 @@ router.get('/:id/closure', async (req, res) => {
 })
 
 // 建立結案紀錄並把個案改為已結案（同一個交易）
-router.post('/:id/closure', async (req, res) => {
+router.post('/:id/closure', requirePermission('case.close'), async (req, res) => {
   const caseId = parse(id, req.params.id)
   const body = parse(ClosureBody, req.body)
   const p = getPrincipal(res)
@@ -338,7 +336,7 @@ router.post('/:id/closure', async (req, res) => {
 })
 
 // 修改結案紀錄
-router.patch('/:id/closure', async (req, res) => {
+router.patch('/:id/closure', requirePermission('case.close'), async (req, res) => {
   const caseId = parse(id, req.params.id)
   const body = parse(ClosurePatch, req.body)
   const p = getPrincipal(res)

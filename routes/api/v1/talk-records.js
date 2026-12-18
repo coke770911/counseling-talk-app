@@ -17,13 +17,12 @@
 const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
-const { ROLE } = require('../../../lib/roles')
 const { getPrincipal } = require('../../../lib/auth/middleware')
 const { ApiError, notFound, forbidden, conflict, unprocessable } = require('../../../lib/errors')
 const { ok, created, noContent, paginate } = require('../../../lib/respond')
 const { z, parse, id, dateTime, text, themeIds, pagination } = require('../../../lib/validate')
 
-/** @typedef {import('../../../lib/auth/tokens').Principal} Principal */
+/** @typedef {import('../../../lib/auth/middleware').Actor} Principal */
 /** @typedef {import('../../../models/types').TalkRecordAttrs} TalkRecordAttrs */
 /** @typedef {import('../../../models/types').CaseRecordAttrs} CaseRecordAttrs */
 
@@ -52,9 +51,9 @@ function listInclude () {
 function scopeWhere (p) {
   /** @type {import('sequelize').WhereOptions<TalkRecordAttrs>} */
   const base = { '$refCase.deletedAt$': { [Op.is]: null } }
-  if (p.role === ROLE.ADMIN) return base
-  if (p.role === ROLE.CASE_MANAGER) return { ...base, '$refCase.caseManage$': p.account }
-  // 心理師、實習心理師及其他未知角色：只看自己輸入的紀錄
+  if (p.dataScope === 'all') return base
+  if (p.dataScope === 'managed') return { ...base, '$refCase.caseManage$': p.account }
+  // 範圍為「指派給自己」：只看自己輸入的紀錄
   return { ...base, keyinUser: p.account }
 }
 
@@ -71,24 +70,24 @@ async function findInScope (talkId, p) {
 }
 
 /**
- * 是否可以為此個案新增晤談紀錄：ADMIN、該個案的個管員或指派的心理師
+ * 是否可以為此個案新增晤談紀錄：資料範圍為全部、該個案的個管員或指派的心理師
  * @param {Pick<CaseRecordAttrs, 'caseManage' | 'caseAssign'>} caseRecord
  * @param {Principal} p
  * @returns {boolean}
  */
 function canWriteCase (caseRecord, p) {
-  return p.role === ROLE.ADMIN || caseRecord.caseManage === p.account || caseRecord.caseAssign === p.account
+  return p.dataScope === 'all' || caseRecord.caseManage === p.account || caseRecord.caseAssign === p.account
 }
 
 /**
- * 是否可以修改／刪除此紀錄：輸入者本人或 ADMIN；非 ADMIN 不可改已結案個案的紀錄
+ * 是否可以修改／刪除此紀錄：輸入者本人（個案未結案），或具備 talk.manageAll 權限
  * @param {{ keyinUser: string }} record
  * @param {{ isClose: boolean }} caseRecord
  * @param {Principal} p
  * @returns {boolean}
  */
 function canModifyRecord (record, caseRecord, p) {
-  if (p.role === ROLE.ADMIN) return true
+  if (p.permissions.has('talk.manageAll')) return true
   return record.keyinUser === p.account && !caseRecord.isClose
 }
 

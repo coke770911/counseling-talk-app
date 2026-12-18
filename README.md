@@ -19,11 +19,12 @@
 ## 目錄結構
 
 ```
-app.js                 Express 設定：/api/v1、提供 Vue 前端（frontend/dist）、舊網址轉址、錯誤處理
+app.js                 Express 設定：/api/v1、提供 Vue 前端（public/）、舊網址轉址、錯誤處理
 bin/www                啟動 HTTP 伺服器與通知定時工作
 lib/
   auth/tokens.js       JWT 簽發驗證、refresh token 輪替與撤銷
-  auth/middleware.js   requireApiAuth / requireRole / CSRF 檢查
+  auth/middleware.js   requireApiAuth / requirePermission / CSRF 檢查
+  access.js            角色權限：權限項目、資料範圍、角色設定快取
   captcha.js           登入圖形驗證碼（4 碼數字，SVG 筆畫）
   rateLimit.js         每 IP 次數限制
   notify.js            發送站內通知
@@ -32,16 +33,18 @@ lib/
   errorHandler.js      錯誤轉成 problem+json
   validate.js          zod 驗證與共用欄位
   respond.js           統一成功回應 { data, meta }
-  roles.js             角色代碼
+  roles.js             預設角色代碼、系統帳號 id
   password.js          本機密碼雜湊
   dbConfig.js          資料庫連線設定（讀 .env，程式與 sequelize-cli 共用）
 services/authApi.js    校內帳號密碼驗證 API
 routes/api/v1/         RESTful API（JSON）
 models/                Sequelize 模型；types.js 為 JSDoc 型別
 migrations/            資料庫異動
+scripts/dev.js         開發模式（前端持續編譯＋後端自動重啟，單一 port）
 scripts/test-db/       SQL Server 測試庫建立與測試執行
 test/                  API 測試
-frontend/              Vue 前端（Vite 專案）
+frontend/              Vue 前端原始碼（Vite 專案，編譯到 public/）
+public/                前端建置結果（npm run build 產生，不進版控）
   src/api/client.js    呼叫 /api/v1（problem+json 錯誤、401 導回登入）
   src/auth.js          目前登入者
   src/router.js        前端路由與權限
@@ -61,7 +64,7 @@ npm ci
 npm run build
 ```
 
-`npm run build` 會安裝前端套件並建置到 `frontend/dist`，Express 直接提供，正式機只需要一個 port。
+`npm run build` 會安裝前端套件並把前端編譯到後端的 `public/`（建置結果，不進版控），Express 直接提供，開發與正式都只用一個 port（8050）。
 
 1. 複製 `.env.example` 為 `.env`，填入 `AUTH_API_KEY`、`JWT_SECRET`（產生方式寫在 `.env.example`）。
 2. 在 `.env` 填入資料庫連線（`DB_HOST`、`DB_NAME`、`DB_USER`、`DB_PASSWORD` 等），設定由 `lib/dbConfig.js` 讀取，程式與 sequelize-cli 共用。
@@ -71,14 +74,10 @@ npm run build
 npm start
 ```
 
-開發時開兩個終端機：後端（檔案變更自動重啟，port 8050）與前端（Vite，port 5173，`/api` 轉給 8050），瀏覽 http://localhost:5173：
+開發時同樣只用一個 port：`npm run dev` 會同時持續編譯前端到 `public/`，並在後端檔案變更時自動重啟。瀏覽 http://localhost:8050，改完前端重新整理瀏覽器即可（第一次執行前先 `npm --prefix frontend ci`）：
 
 ```powershell
 npm run dev
-```
-
-```powershell
-npm run dev:web
 ```
 
 檢查型別與執行測試：
@@ -181,7 +180,8 @@ npm test
 | 結案 | `GET/POST/PATCH /cases/:id/closure` | 依角色範圍；建立結案與個案改為已結案在同一交易 |
 | 晤談紀錄 | `GET /talk-records?q=`、`GET /talk-records/:id`、`GET/POST /cases/:caseId/talk-records`、`PATCH/DELETE /talk-records/:id` | 新增：管理者、該個案個管員與心理師；改刪：輸入者本人或管理者 |
 | 基本資料 | `GET /members?q=`、`GET /members/:uid`、`POST /members`、`PATCH /members/:uid`、`GET /members/:uid/school-profile` | 登入者；不提供刪除（405） |
-| 使用者 | `GET /users`、`GET /users/roles`、`GET /users/:id`、`POST /users`、`PATCH /users/:id` | 管理者；不可停用自己或拿掉自己的管理者權限 |
+| 使用者 | `GET /users`、`GET /users/roles`、`GET /users/:id`、`POST /users`、`PATCH /users/:id` | `user.manage`；不可停用自己，也不可把自己改成沒有 `user.manage` 的角色 |
+| 角色 | `GET /roles/meta`、`GET /roles`、`GET /roles/:id`、`POST /roles`、`PATCH /roles/:id`、`DELETE /roles/:id` | `user.manage`；不可拿掉自己角色的 `user.manage`、不可刪除自己的角色；仍有帳號使用的角色不可刪（409） |
 | 報表 | `GET /reports/dept-talk-counts?from=&to=` | 登入者 |
 | 報表 | `GET /reports/talk-records?from=&to=`、`/reports/cases?from=&to=`、`/reports/psy-leaves?semester=` | 管理者 |
 
@@ -201,14 +201,36 @@ npm test
 
 從行事曆事件填寫晤談紀錄時會帶 `calendarId`，紀錄建立後該事件的 `talkId` 會指向紀錄（`0` 表示尚未連結）。
 
-## 角色
+## 角色與權限
 
-| 代碼 | 名稱（依程式行為） | 範圍 |
+角色在「系統設定 → 角色管理」維護，每個角色設定一個**資料範圍**與一組**權限**，修改後該角色的使用者立即生效（不必重新登入）。權限項目固定在 `lib/access.js`，角色可以自由新增、改名、刪除（仍有帳號使用時不可刪）。
+
+| 資料範圍 | 個案 | 晤談紀錄 |
 |---|---|---|
-| 1 | 管理者 | 全部資料、系統設定、完整報表 |
-| 2 | 個管員 | 自己管理的個案 |
-| 3 | 心理師 | 指派給自己且未結案的個案 |
-| 4 | 實習心理師 | 同心理師 |
+| `all` 全部個案 | 全部 | 全部 |
+| `managed` 自己擔任個管員的個案 | `caseManage` 是自己 | 這些個案的紀錄 |
+| `assigned` 指派給自己的個案 | `caseAssign` 是自己且未結案 | 只看自己輸入的 |
+
+| 權限 | 說明 |
+|---|---|
+| `case.create` | 新增個案 |
+| `case.edit` | 修改個案（改派心理師、個管員等） |
+| `case.delete` | 刪除個案 |
+| `case.close` | 填寫／修改結案紀錄 |
+| `talk.manageAll` | 修改／刪除他人的晤談紀錄（含已結案個案）；沒有時只能改自己輸入、個案未結案的紀錄 |
+| `event.manageAll` | 修改／刪除所有行事曆事件；沒有時只能改自己建立或指派給自己的事件 |
+| `report.full` | 晤談紀錄、個案紀錄、心理假報表（學群系所統計所有人都能看） |
+| `room.manage` | 空間設定 |
+| `user.manage` | 使用者管理與角色管理 |
+
+既有四個角色由 migration `20261220000001` 設定成與原本程式寫死的行為相同：
+
+| 代碼 | 正式資料庫名稱 | 資料範圍 | 權限 |
+|---|---|---|---|
+| 1 | 總個管員 | 全部 | 全部 |
+| 2 | 專任心理師 | 自己擔任個管員 | 新增／修改個案、結案、管理所有行事曆事件 |
+| 3 | 兼任心理師 | 指派給自己 | 結案 |
+| 4 | 實習心理師 | 指派給自己 | 結案 |
 
 ## 資料庫異動
 
@@ -220,6 +242,7 @@ npm test
 | `20261219000002-create-refresh-token.js` | `RefreshTokens` 資料表 |
 | `20261219000003-add-unique-indexes.js` | 唯一索引（防重複建立）。**執行前請先用檔案內的檢查 SQL 確認既有資料沒有重複** |
 | `20261219000004-create-notification.js` | `Notifications` 資料表（站內通知） |
+| `20261220000001-add-role-permissions.js` | `UserAuths` 加上 `description`、`dataScope`、`permissions`（角色管理），並設定既有四個角色 |
 
 ```powershell
 npx sequelize-cli db:migrate --env production
@@ -232,5 +255,6 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261220 新增角色管理（角色的資料範圍與權限可自行設定）；前端一律編譯到後端 public/，開發與正式都只用一個 port
 - 20261219（階段三）前端改為 Vue 3 + Naive UI 單頁應用，新風格；登入加入圖形驗證碼與次數限制；新增站內通知；移除 Pug 頁面
 - 20261219 升級 Node.js 24、Express 5；登入改用校內 REST API；session 改為 JWT；API 改為 RESTful（/api/v1）；修正非同步與 ORM 用法；加入 JSDoc 型別檢查與 API 測試

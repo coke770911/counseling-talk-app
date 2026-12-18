@@ -48,10 +48,15 @@ async function seed () {
     // 正式資料庫沒有外鍵約束（關聯以帳號字串對應），測試時同樣關閉
     await db.sequelize.query('PRAGMA foreign_keys = OFF')
   }
+  // 角色與權限：與 migration 20261220000001 的預設相同
+  const ALL = 'case.create,case.edit,case.delete,case.close,talk.manageAll,event.manageAll,report.full,room.manage,user.manage'
   await db.UserAuth.bulkCreate([
-    { id: 1, titleName: '總個管員' }, { id: 2, titleName: '個管員' },
-    { id: 3, titleName: '專任心理師' }, { id: 4, titleName: '實習心理師' }
+    { id: 1, titleName: '總個管員', dataScope: 'all', permissions: ALL },
+    { id: 2, titleName: '個管員', dataScope: 'managed', permissions: 'case.create,case.edit,case.close,event.manageAll' },
+    { id: 3, titleName: '專任心理師', dataScope: 'assigned', permissions: 'case.close' },
+    { id: 4, titleName: '實習心理師', dataScope: 'assigned', permissions: 'case.close' }
   ])
+  require('../lib/access').invalidateRoleCache()
   await db.UserData.bulkCreate(USERS.map(u => ({
     id: u.id, account: u.account, username: u.username, password: legacyHash(`pw-${u.account}`),
     userauthId: u.role, isDisabled: false, color: '#198754', textColor: '#ffffff', tokenVersion: 0

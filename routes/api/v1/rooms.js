@@ -7,8 +7,7 @@
 
 const express = require('express')
 const db = require('../../../models')
-const { ROLE } = require('../../../lib/roles')
-const { requireRole, getPrincipal } = require('../../../lib/auth/middleware')
+const { requirePermission, getPrincipal } = require('../../../lib/auth/middleware')
 const { notFound, forbidden, conflict } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, bool, requiredText, color } = require('../../../lib/validate')
@@ -43,7 +42,7 @@ async function assertTitleUnique (title, exceptId) {
 router.get('/', async (req, res) => {
   const q = parse(z.object({ includeDisabled: bool.optional() }), req.query)
   const p = getPrincipal(res)
-  if (q.includeDisabled === true && p.role !== ROLE.ADMIN) throw forbidden()
+  if (q.includeDisabled === true && !p.permissions.has('room.manage')) throw forbidden()
   const rows = await db.Room.findAll({
     where: q.includeDisabled === true ? {} : { isDisabled: false },
     order: [['id', 'ASC']]
@@ -58,14 +57,14 @@ router.get('/:id', async (req, res) => {
   ok(res, room)
 })
 
-router.post('/', requireRole(ROLE.ADMIN), async (req, res) => {
+router.post('/', requirePermission('room.manage'), async (req, res) => {
   const body = parse(RoomCreate, req.body)
   await assertTitleUnique(body.title)
   const room = await db.Room.create(body)
   created(res, `/api/v1/rooms/${room.id}`, room)
 })
 
-router.patch('/:id', requireRole(ROLE.ADMIN), async (req, res) => {
+router.patch('/:id', requirePermission('room.manage'), async (req, res) => {
   const roomId = parse(id, req.params.id)
   const body = parse(RoomPatch, req.body)
   const room = await db.Room.findByPk(roomId)
@@ -75,7 +74,7 @@ router.patch('/:id', requireRole(ROLE.ADMIN), async (req, res) => {
   ok(res, room)
 })
 
-router.delete('/:id', requireRole(ROLE.ADMIN), async (req, res) => {
+router.delete('/:id', requirePermission('room.manage'), async (req, res) => {
   const roomId = parse(id, req.params.id)
   const deleted = await db.Room.destroy({ where: { id: roomId } })
   if (deleted === 0) throw notFound()

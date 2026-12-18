@@ -4,14 +4,13 @@
   "private": true,
   "scripts": {
     "start": "node ./bin/www",
-    "dev": "node --watch-path=. --watch-preserve-output ./bin/www",
+    "dev": "node scripts/dev.js",
     "typecheck": "tsc -p jsconfig.json",
     "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
     "db:migrate": "sequelize-cli db:migrate",
     "test:mssql": "node scripts/test-db/run-tests.js",
     "test:db:setup": "node scripts/test-db/setup.js",
     "build": "npm --prefix frontend ci && npm --prefix frontend run build",
-    "dev:web": "npm --prefix frontend run dev",
     "typecheck:web": "npm --prefix frontend run typecheck"
   },
   "dependencies": {

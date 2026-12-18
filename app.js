@@ -43,11 +43,13 @@ const LEGACY = {
 }
 app.get(Object.keys(LEGACY), (req, res) => { res.redirect(301, LEGACY[req.path]) })
 
-// Vue 前端（frontend/dist，由 npm run build 產生）
-const distDir = path.join(__dirname, 'frontend', 'dist')
+// Vue 前端（由 frontend/ 編譯到 public/：npm run build）
+const distDir = path.join(__dirname, 'public')
 const indexHtml = path.join(distDir, 'index.html')
 // 帶雜湊檔名的資源可長期快取；index.html 每次都要重新確認
-app.use('/assets', express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }))
+app.use('/assets', express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y' }))
+// 找不到的資源檔回 404，不要落到前端路由
+app.use('/assets', (req, res, next) => { next(notFound()) })
 app.use(express.static(distDir, { index: false, maxAge: '1h' }))
 
 // 其他 GET 一律交給前端路由（History 模式）
