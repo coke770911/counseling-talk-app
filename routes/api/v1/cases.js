@@ -19,6 +19,8 @@ const { notFound, conflict, unprocessable, ApiError } = require('../../../lib/er
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, text, requiredText, themeIds } = require('../../../lib/validate')
 
+const { notify } = require('../../../lib/notify')
+
 const router = express.Router()
 
 /** @typedef {import('../../../lib/auth/tokens').Principal} Principal */
@@ -212,6 +214,15 @@ router.post('/', async (req, res) => {
       transaction
     })
     if (!isNew) throw conflict('此學生在相同來源已有未結案的個案')
+    notify({
+      accounts: [caseRow.caseAssign],
+      type: 'case.assigned',
+      title: `你被指派新個案：${caseRow.memberName ?? ''}`,
+      body: '請至個案追蹤查看',
+      link: `/cases?open=${caseRow.id}`,
+      actorAccount: p.account,
+      transaction
+    })
     return caseRow
   })
   created(res, `/api/v1/cases/${row.id}`, row)
@@ -234,7 +245,19 @@ router.patch('/:id', requireRole(ROLE.ADMIN, ROLE.CASE_MANAGER), async (req, res
       })
       if (dup !== null) throw conflict('此學生在相同來源已有未結案的個案')
     }
+    const prevAssign = caseRow.caseAssign
     await caseRow.update(body, { transaction })
+    if (caseRow.caseAssign !== prevAssign && caseRow.caseAssign !== null && !caseRow.isClose) {
+      notify({
+        accounts: [caseRow.caseAssign],
+        type: 'case.assigned',
+        title: `你被指派個案：${caseRow.memberName ?? ''}`,
+        body: '請至個案追蹤查看',
+        link: `/cases?open=${caseRow.id}`,
+        actorAccount: p.account,
+        transaction
+      })
+    }
     return caseRow
   })
   ok(res, row)
@@ -289,6 +312,15 @@ router.post('/:id/closure', async (req, res) => {
       futureAdvice: body.futureAdvice
     }, { transaction })
     await caseRow.update({ isClose: true }, { transaction })
+    notify({
+      accounts: [caseRow.caseManage, caseRow.caseAssign],
+      type: 'case.closed',
+      title: `個案已結案：${caseRow.memberName ?? ''}`,
+      body: '結案紀錄已建立',
+      link: `/cases/${caseId}/closure`,
+      actorAccount: p.account,
+      transaction
+    })
     return row
   })
   created(res, `/api/v1/cases/${caseId}/closure`, closureJson(closure))

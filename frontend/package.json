@@ -1,0 +1,32 @@
+{
+  "name": "counseling-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit -p jsconfig.json"
+  },
+  "dependencies": {
+    "@fullcalendar/core": "~6.1.22",
+    "@fullcalendar/daygrid": "~6.1.22",
+    "@fullcalendar/interaction": "~6.1.22",
+    "@fullcalendar/list": "~6.1.22",
+    "@fullcalendar/resource": "~6.1.22",
+    "@fullcalendar/resource-timegrid": "~6.1.22",
+    "@fullcalendar/timegrid": "~6.1.22",
+    "@fullcalendar/vue3": "~6.1.22",
+    "@vicons/tabler": "^0.13.0",
+    "naive-ui": "^2.45.3",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.6",
+    "write-excel-file": "^4.1.19"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4",
+    "vue-tsc": "^3.4.3"
+  }
+}

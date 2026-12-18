@@ -165,34 +165,3 @@ test('刪除：範圍外 404、他人 403、本人 204 後查不到', async () =
   assert.equal((await psy.get(`/api/v1/talk-records/${created.psyOnOpen1}`)).status, 404)
   assert.equal((await psy.del(`/api/v1/talk-records/${created.psyOnOpen1}`)).status, 404)
 })
-
-test('頁面：清單、新增、檢視本人紀錄可 render；已結案新增 409、個案不存在 404、非該個案人員 403', async () => {
-  const psy = await t.login('psy')
-  const list = await psy.get('/talk/listview', { xhr: false })
-  assert.equal(list.status, 200)
-  assert.match(String(list.body), /tabulatorApi\('\/talk-records'\)/)
-
-  const add = await psy.get(`/talk/view?CaseRecordId=${C.open1}&RecordId=0&CalendarId=0`, { xhr: false })
-  assert.equal(add.status, 200)
-  assert.match(String(add.body), /送出晤談紀錄/)
-  assert.match(String(add.body), /王小明/)
-
-  // 沒有基本資料（refMember 為 null）的個案也要能 render
-  const psy2 = await t.login('psy2')
-  const own = await psy2.get(`/talk/view?CaseRecordId=0&RecordId=${created.psy2OnOpen2}&CalendarId=0`, { xhr: false })
-  assert.equal(own.status, 200)
-  assert.match(String(own.body), /id="btn-edit-talkrecord"/)
-  assert.match(String(own.body), /value="2026-02-01T14:00"/)
-  assert.match(String(own.body), /name="themes" value="31" checked/)
-
-  assert.equal((await psy.get(`/talk/view?CaseRecordId=${C.closed}&RecordId=0`, { xhr: false })).status, 409)
-  assert.equal((await psy.get('/talk/view?CaseRecordId=99999&RecordId=0', { xhr: false })).status, 404)
-  assert.equal((await psy.get(`/talk/view?CaseRecordId=0&RecordId=${created.psy2OnOpen2}`, { xhr: false })).status, 404)
-  const intern = await t.login('intern')
-  assert.equal((await intern.get(`/talk/view?CaseRecordId=${C.open1}&RecordId=0`, { xhr: false })).status, 403)
-
-  // 已結案個案的本人紀錄：可檢視但沒有修改按鈕
-  const closedView = await psy.get(`/talk/view?CaseRecordId=0&RecordId=${R.closedByPsy}`, { xhr: false })
-  assert.equal(closedView.status, 200)
-  assert.doesNotMatch(String(closedView.body), /id="btn-edit-talkrecord"/)
-})

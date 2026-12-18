@@ -46,7 +46,7 @@ test('新增使用者：201 + Location、帳號重複 409、角色不存在 422�
   // 有本機密碼的可登入
   const r2 = await c.post('/api/v1/users', { account: 'local1', username: '本機', userauthId: 3, password: 'local-pass-1' })
   assert.equal(r2.status, 201)
-  assert.equal((await t.anon().post('/api/v1/auth/login', { account: 'local1', password: 'local-pass-1' })).status, 200)
+  assert.equal((await t.anon().loginWithCaptcha('local1', 'local-pass-1')).status, 200)
 })
 
 test('不可修改系統帳號；不可停用自己或移除自己的管理權限', async () => {
@@ -86,33 +86,8 @@ test('停用帳號與改密碼也會撤銷登入；停用後無法登入', async
   assert.equal((await admin.patch('/api/v1/users/6', { password: 'reset-pass-1' })).status, 200)
   victim.jar.delete('at')
   assert.equal((await victim.get('/api/v1/auth/me')).status, 401)
-  assert.equal((await t.anon().post('/api/v1/auth/login', { account: 'psy2', password: 'reset-pass-1' })).status, 200)
+  assert.equal((await t.anon().loginWithCaptcha('psy2', 'reset-pass-1')).status, 200)
 
   assert.equal((await admin.patch('/api/v1/users/6', { isDisabled: true })).status, 200)
-  assert.equal((await t.anon().post('/api/v1/auth/login', { account: 'psy2', password: 'reset-pass-1' })).status, 401)
-})
-
-test('頁面：權限設定限 ADMIN；個人設定 modal 所有人可載入', async () => {
-  const admin = await t.login('boss')
-  const view = await admin.get('/users/view', { xhr: false })
-  assert.equal(view.status, 200)
-  assert.match(String(view.body), /tabulatorApi\('\/users'\)/)
-  assert.match(String(view.body), /btn_download/)
-  const detailed = await admin.get('/users/detailed/3')
-  assert.equal(detailed.status, 200)
-  assert.match(String(detailed.body), /value="mgr"/)
-  assert.match(String(detailed.body), /<option value="2" selected/)
-  assert.equal((await admin.get('/users/detailed/0')).status, 200)
-
-  const psy = await t.login('psy')
-  assert.equal((await psy.get('/users/view', { xhr: false })).status, 403)
-  assert.equal((await psy.get('/users/detailed/3')).status, 403)
-  const pwd = await psy.get('/users/pwd')
-  assert.equal(pwd.status, 200)
-  assert.match(String(pwd.body), /api\.put\('\/me\/password'/)
-  assert.match(String(pwd.body), /name="confirmPassword"/)
-  const style = await psy.get('/users/style')
-  assert.equal(style.status, 200)
-  assert.match(String(style.body), /api\.patch\('\/me\/preferences'/)
-  assert.match(String(style.body), /value="#198754"/)
+  assert.equal((await t.anon().loginWithCaptcha('psy2', 'reset-pass-1')).status, 401)
 })

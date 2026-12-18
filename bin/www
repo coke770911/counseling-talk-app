@@ -27,6 +27,9 @@ var server = http.createServer(app);
  */
 console.dir('http://localhost:'+port)
 server.listen(port);
+
+// 站內通知定時工作（晤談紀錄待填、清除 90 天前通知）
+require("../lib/jobs/notifications").startNotificationJobs();
 server.on('error', onError);
 server.on('listening', onListening);
 

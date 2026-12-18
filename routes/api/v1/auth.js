@@ -14,6 +14,8 @@ const { requireApiAuth, getPrincipal } = require('../../../lib/auth/middleware')
 const { ApiError } = require('../../../lib/errors')
 const { ok, noContent } = require('../../../lib/respond')
 const { z, parse } = require('../../../lib/validate')
+const { createCaptcha, verifyCaptcha } = require('../../../lib/captcha')
+const { rateLimit } = require('../../../lib/rateLimit')
 
 const router = express.Router()
 
@@ -26,8 +28,17 @@ const MSG_UNAVAILABLE = '登入服務暫時無法使用，請稍後再試。'
 
 const LoginBody = z.object({
   account: z.string().trim().max(50).default(''),
-  password: z.string().max(200).default('')
+  password: z.string().max(200).default(''),
+  captchaId: z.string().max(64).default(''),
+  captchaCode: z.string().trim().max(10).default('')
 })
+
+/** 驗證碼錯誤（與帳密錯誤分開，前端據此把焦點移到驗證碼欄） */
+const MSG_CAPTCHA = '驗證碼錯誤或已過期，請重新輸入。'
+
+// 每個 IP 的次數限制（校內多人可能共用同一個對外 IP，上限不宜過低）
+const loginLimiter = rateLimit({ name: 'login', windowMs: 5 * 60 * 1000, max: 30, message: '登入嘗試次數過多，請 5 分鐘後再試。' })
+const captchaLimiter = rateLimit({ name: 'captcha', windowMs: 5 * 60 * 1000, max: 60, message: '取得驗證碼次數過多，請稍後再試。' })
 
 /**
  * 等待到指定的最短經過時間
@@ -56,8 +67,14 @@ function publicUser (p) {
   return { id: p.id, account: p.account, username: p.username, titleName: p.titleName, role: p.role }
 }
 
-// 登入
-router.post('/login', async (req, res) => {
+// 取得驗證碼（每次送出登入後，前端都要重新取一張）
+router.get('/captcha', captchaLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  ok(res, createCaptcha())
+})
+
+// 登入：先驗驗證碼，再驗帳密
+router.post('/login', loginLimiter, async (req, res) => {
   const startedAt = Date.now()
   /**
    * @param {number} status
@@ -66,21 +83,28 @@ router.post('/login', async (req, res) => {
    */
   const fail = async (status, detail) => {
     await waitAtLeast(startedAt, LOGIN_FAIL_MIN_MS)
+    if (status === 400) throw new ApiError(400, '驗證碼錯誤', { detail, errors: { captchaCode: detail } })
     throw new ApiError(status, status === 401 ? '登入失敗' : '服務暫時無法使用', { detail })
   }
 
   const body = LoginBody.safeParse(req.body ?? {})
   const account = body.success ? body.data.account : ''
   const password = body.success ? body.data.password : ''
+  const captchaId = body.success ? body.data.captchaId : ''
+  const captchaCode = body.success ? body.data.captchaCode : ''
+
+  // 1. 驗證碼（一次性：驗過即作廢）
+  if (captchaId === '' || !verifyCaptcha(captchaId, captchaCode)) return fail(400, MSG_CAPTCHA)
+  // 2. 帳密：帳號不存在、格式錯誤、密碼錯誤都回同一訊息與狀態碼
   if (account === '' || password === '') return fail(401, MSG_INVALID)
 
   let user
   let authStatus
   try {
-    // 1. 校內驗證 API
+    // 校內驗證 API
     const authResult = await verifyCredentials(account, password)
     authStatus = authResult
-    // 2. API 通過只比對帳號；否則改用本機密碼（本機專用帳號）
+    // API 通過只比對帳號；否則改用本機密碼（本機專用帳號）
     user = authResult.status === 'success'
       ? await findActiveUser({ account })
       : await findActiveUser({ account, password: legacyHash(password) })

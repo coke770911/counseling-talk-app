@@ -63,22 +63,3 @@ test('talk-records / cases / psy-leaves 限 ADMIN', async () => {
   assert.equal((await boss.get('/api/v1/reports/psy-leaves?semester=11413')).status, 422)
   assert.equal((await boss.get('/api/v1/reports/psy-leaves')).status, 422)
 })
-
-test('報表頁面權限與 render', async () => {
-  const mgr = await t.login('mgr')
-  const dept = await mgr.get('/report/DeptRecord', { xhr: false })
-  assert.equal(dept.status, 200)
-  assert.match(String(dept.body), /\/reports\/dept-talk-counts/)
-  for (const page of ['TalkAllRecord', 'CaseAllRecord', 'PsyLeaveRecord']) {
-    assert.equal((await mgr.get('/report/' + page, { xhr: false })).status, 403, page)
-  }
-  const boss = await t.login('boss')
-  for (const page of ['TalkAllRecord', 'CaseAllRecord', 'PsyLeaveRecord']) {
-    assert.equal((await boss.get('/report/' + page, { xhr: false })).status, 200, page)
-  }
-  const psy = await boss.get('/report/PsyLeaveRecord', { xhr: false })
-  const year = new Date().getFullYear() - 1911
-  const first = String(psy.body).match(/<option value="(\d+)">/)
-  assert.equal(first[1], `${year}2`)
-  assert.match(String(psy.body), /name="semester"/)
-})

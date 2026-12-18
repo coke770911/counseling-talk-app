@@ -111,30 +111,3 @@ test('GET 單筆與 DELETE：204，刪除後 404', async () => {
   assert.equal((await intern.get(`/api/v1/events/${id}`)).status, 404)
   assert.equal((await intern.del(`/api/v1/events/${id}`)).status, 404)
 })
-
-test('頁面：行事曆主畫面、新增 modal（GET）、事件資訊 modal 能 render；刪除按鈕依權限', async () => {
-  const mgr = await t.login('mgr')
-  const view = await mgr.get('/calendar/view', { xhr: false })
-  assert.equal(view.status, 200)
-  assert.match(String(view.body), /api\.get\('\/events'/)
-
-  const det = await mgr.get('/calendar/detailed?start=2026-12-21T02:00:00.000Z&end=2026-12-21T03:00:00.000Z&allDay=false&resourceId=1')
-  assert.equal(det.status, 200)
-  assert.match(String(det.body), /王同學/)
-  assert.match(String(det.body), /諮商室一/)
-  assert.doesNotMatch(String(det.body), /諮商室二/)
-  assert.equal((await mgr.get('/calendar/detailed?start=x&end=y')).status, 422)
-
-  const list = await mgr.get('/api/v1/events' + RANGE)
-  const id = list.body.data[0].id
-  const psy = await t.login('psy')
-  const info = await psy.get(`/calendar/info/${id}`)
-  assert.equal(info.status, 200)
-  assert.match(String(info.body), /id="btn_del_event"/)
-  assert.match(String(info.body), /id="btn_add_record"/)
-  assert.match(String(info.body), /\/talk\/view\?/)
-  const intern = await t.login('intern')
-  const info2 = await intern.get(`/calendar/info/${id}`)
-  assert.doesNotMatch(String(info2.body), /id="btn_del_event"/)
-  assert.equal((await intern.get('/calendar/info/99999')).status, 404)
-})

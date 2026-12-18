@@ -33,6 +33,13 @@
  */
 
 /**
+ * @typedef {{
+ *   id: number, userId: number, type: string, title: string, body: string | null, link: string | null,
+ *   dedupeKey: string | null, readAt: Date | null, createdAt: Date, updatedAt: Date
+ * }} NotificationAttrs
+ */
+
+/**
  * @typedef {Timestamps & {
  *   id: number, title: string, eventColor: string, isDisabled: boolean,
  *   isDisabledName?: string, updatedLocal?: string
@@ -94,6 +101,7 @@
  * @property {ModelOf<UserDataAttrs>} UserData
  * @property {ModelOf<UserAuthAttrs>} UserAuth
  * @property {ModelOf<RefreshTokenAttrs>} RefreshToken
+ * @property {ModelOf<NotificationAttrs>} Notification
  * @property {ModelOf<RoomAttrs>} Room
  * @property {ModelOf<CalendarAttrs>} Calendar
  * @property {ModelOf<CaseRecordAttrs>} CaseRecord

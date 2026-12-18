@@ -1,0 +1,80 @@
+/* 全域樣式：與 src/theme.js 的色彩一致 */
+:root {
+  --c-sage: #5B8C7A;
+  --c-sage-soft: #E6EFEA;
+  --c-cream: #F7F5F0;
+  --c-surface: #FFFFFF;
+  --c-ink: #2F3A36;
+  --c-ink-soft: #5E6B66;
+  --c-ink-muted: #8A958F;
+  --c-line: #E5E1D8;
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgba(47, 58, 54, 0.04), 0 4px 16px rgba(47, 58, 54, 0.04);
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--c-cream);
+  color: var(--c-ink);
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 頁面容器 */
+.page {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 8px 28px 40px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 8px 0 20px;
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.page-head .sub {
+  margin-top: 4px;
+  color: var(--c-ink-muted);
+  font-size: 14px;
+}
+
+.card-soft {
+  box-shadow: var(--shadow-card);
+}
+
+/* 長文字（晤談內容）保留換行 */
+.prewrap { white-space: pre-wrap; word-break: break-word; }
+
+.muted { color: var(--c-ink-muted); }
+
+/* 列印：只印內容，隱藏導覽與操作按鈕 */
+@media print {
+  .no-print, .n-layout-sider, .app-header { display: none !important; }
+  .print-only { display: block !important; }
+  body, .n-layout, .n-layout-scroll-container { background: #fff !important; }
+  .page { padding: 0; max-width: none; }
+  .n-card { box-shadow: none !important; border: none !important; }
+}
+.print-only { display: none; }
+
+@media (max-width: 768px) {
+  .page { padding: 4px 14px 32px; }
+  .page-head h1 { font-size: 20px; }
+}

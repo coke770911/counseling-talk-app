@@ -3,6 +3,7 @@
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const { setup } = require('./helpers')
+const { peekAnswerForTest } = require('../lib/captcha')
 
 /** @type {Awaited<ReturnType<typeof setup>>} */
 let t
@@ -11,7 +12,7 @@ after(async () => { await t.close() })
 
 test('登入成功：設定 at / rt cookie（httpOnly、SameSite=Strict）並回傳使用者', async () => {
   const c = t.anon()
-  const r = await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr' })
+  const r = await c.loginWithCaptcha('mgr', 'pw-mgr')
   assert.equal(r.status, 200)
   assert.equal(r.body.data.account, 'mgr')
   assert.equal(r.body.data.role, 2)
@@ -27,9 +28,9 @@ test('登入成功：設定 at / rt cookie（httpOnly、SameSite=Strict）並回
 test('登入失敗：帳號不存在與密碼錯誤回同一訊息、同一狀態碼、回應時間 >= 800ms', async () => {
   const c = t.anon()
   const t0 = Date.now()
-  const a = await c.post('/api/v1/auth/login', { account: 'nobody', password: 'x' })
+  const a = await c.loginWithCaptcha('nobody', 'x')
   const t1 = Date.now()
-  const b = await c.post('/api/v1/auth/login', { account: 'mgr', password: 'wrong' })
+  const b = await c.loginWithCaptcha('mgr', 'wrong')
   const t2 = Date.now()
   assert.equal(a.status, 401)
   assert.equal(b.status, 401)
@@ -40,7 +41,7 @@ test('登入失敗：帳號不存在與密碼錯誤回同一訊息、同一狀�
 
 test('校內驗證 API 通過時只比對帳號（不需本機密碼）', async () => {
   const c = t.anon()
-  const r = await c.post('/api/v1/auth/login', { account: 'psy', password: 'ad-password' })
+  const r = await c.loginWithCaptcha('psy', 'ad-password')
   assert.equal(r.status, 200)
   assert.equal(r.body.data.account, 'psy')
 })
@@ -50,23 +51,24 @@ test('驗證服務故障且本機密碼不符 → 503，不當成密碼錯誤', 
   process.env.AUTH_API_URL = 'http://127.0.0.1:9/down'
   try {
     const c = t.anon()
-    const r = await c.post('/api/v1/auth/login', { account: 'mgr', password: 'wrong' })
+    const r = await c.loginWithCaptcha('mgr', 'wrong')
     assert.equal(r.status, 503)
     // 本機密碼正確時仍可登入
-    assert.equal((await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr' })).status, 200)
+    assert.equal((await c.loginWithCaptcha('mgr', 'pw-mgr')).status, 200)
   } finally {
     process.env.AUTH_API_URL = saved
   }
 })
 
-test('未登入呼叫 API 回 401 problem+json；頁面導回登入頁', async () => {
+test('未登入呼叫 API 回 401 problem+json；舊版頁面網址 301 轉到新版；不存在的 API 404', async () => {
   const c = t.anon()
   const r = await c.get('/api/v1/rooms')
   assert.equal(r.status, 401)
   assert.equal(r.body.status, 401)
   const page = await c.get('/calendar/view', { xhr: false })
-  assert.equal(page.status, 302)
-  assert.equal(page.headers.get('location'), '/')
+  assert.equal(page.status, 301)
+  assert.equal(page.headers.get('location'), '/calendar')
+  assert.equal((await c.get('/api/nope', { xhr: false })).status, 404)
 })
 
 test('CSRF：寫入類 API 沒有 X-Requested-With 回 403', async () => {
@@ -133,7 +135,7 @@ test('修改密碼：舊登入全部失效，目前裝置可繼續使用；新�
   other.jar.delete('at')
   assert.equal((await other.get('/api/v1/auth/me')).status, 401)
   const again = t.anon()
-  assert.equal((await again.post('/api/v1/auth/login', { account: 'psy2', password: 'new-password-1' })).status, 200)
+  assert.equal((await again.loginWithCaptcha('psy2', 'new-password-1')).status, 200)
 })
 
 test('個人化設定：讀取與修改，色碼驗證', async () => {
@@ -149,4 +151,38 @@ test('不存在的 API 回 404 problem+json', async () => {
   const r = await c.get('/api/v1/nope')
   assert.equal(r.status, 404)
   assert.equal(r.body.title, '找不到資料')
+})
+
+test('驗證碼：圖片為 SVG 且不含文字元素；錯誤回 400 並標示 captchaCode 欄位', async () => {
+  const c = t.anon()
+  const cap = await c.get('/api/v1/auth/captcha')
+  assert.equal(cap.status, 200)
+  assert.equal(cap.headers.get('cache-control'), 'no-store')
+  const svg = Buffer.from(cap.body.data.image.split(',')[1], 'base64').toString()
+  assert.match(svg, /^<svg/)
+  assert.doesNotMatch(svg, /<text/i)
+  const answer = peekAnswerForTest(cap.body.data.id)
+  assert.match(answer, /^\d{4}$/)
+  const wrong = answer === '0000' ? '1111' : '0000'
+  // 帳密正確但驗證碼錯誤 → 400（先驗驗證碼）
+  const r = await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr', captchaId: cap.body.data.id, captchaCode: wrong })
+  assert.equal(r.status, 400)
+  assert.equal(typeof r.body.errors.captchaCode, 'string')
+})
+
+test('驗證碼一次性：答錯即作廢，同一個 id 再用正確答案也失敗；沒帶驗證碼回 400', async () => {
+  const c = t.anon()
+  const cap = await c.get('/api/v1/auth/captcha')
+  const id = cap.body.data.id
+  const answer = peekAnswerForTest(id)
+  const wrong = answer === '0000' ? '1111' : '0000'
+  assert.equal((await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr', captchaId: id, captchaCode: wrong })).status, 400)
+  assert.equal(peekAnswerForTest(id), undefined)
+  assert.equal((await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr', captchaId: id, captchaCode: answer })).status, 400)
+  assert.equal((await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr' })).status, 400)
+  // 用過的正確驗證碼也不能重用
+  const cap2 = await c.get('/api/v1/auth/captcha')
+  const ans2 = peekAnswerForTest(cap2.body.data.id)
+  assert.equal((await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr', captchaId: cap2.body.data.id, captchaCode: ans2 })).status, 200)
+  assert.equal((await c.post('/api/v1/auth/login', { account: 'mgr', password: 'pw-mgr', captchaId: cap2.body.data.id, captchaCode: ans2 })).status, 400)
 })

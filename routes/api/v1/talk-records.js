@@ -101,7 +101,9 @@ const TalkCreate = z.object({
   refLevelId: id,
   themes: themesField,
   talkContent: text(3000).default(''),
-  processPlan: text(3000).default('')
+  processPlan: text(3000).default(''),
+  /** 從行事曆事件填寫時帶入，用來標記該事件已填紀錄 */
+  calendarId: id.optional()
 })
 
 const TalkPatch = z.object({
@@ -204,7 +206,7 @@ router.post('/cases/:caseId/talk-records', async (req, res) => {
 
   const record = await db.sequelize.transaction(async (transaction) => {
     await assertNotDuplicate(caseId, p.account, keyinDate, undefined, transaction)
-    return db.TalkRecord.create({
+    const newRecord = await db.TalkRecord.create({
       caseId,
       keyinUser: p.account,
       keyinDate,
@@ -214,6 +216,14 @@ router.post('/cases/:caseId/talk-records', async (req, res) => {
       talkContent: body.talkContent,
       processPlan: body.processPlan
     }, { transaction })
+    if (body.calendarId !== undefined) {
+      // 只連結同一個案、尚未連結的事件；不符合時忽略（不影響紀錄建立）
+      await db.Calendar.update({ talkId: newRecord.id }, {
+        where: { id: body.calendarId, caserecordId: caseId, [Op.or]: [{ talkId: 0 }, { talkId: null }] },
+        transaction
+      })
+    }
+    return newRecord
   })
   created(res, `/api/v1/talk-records/${record.id}`, record)
 })

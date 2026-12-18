@@ -45,15 +45,3 @@ test('管理者 CRUD：201 + Location、PATCH 只改給的欄位、重複名稱 
   assert.equal((await c.del(`/api/v1/rooms/${id}`)).status, 404)
   assert.equal((await c.get('/api/v1/rooms/abc')).status, 422)
 })
-
-test('空間設定頁面：管理者可進入，其他角色 403', async () => {
-  const admin = await t.login('boss')
-  const page = await admin.get('/room/view', { xhr: false })
-  assert.equal(page.status, 200)
-  assert.match(String(page.body), /tabulatorApi\('\/rooms'/)
-  const partial = await admin.get('/room/detailed/1')
-  assert.equal(partial.status, 200)
-  assert.match(String(partial.body), /諮商室一/)
-  const psy = await t.login('psy')
-  assert.equal((await psy.get('/room/view', { xhr: false })).status, 403)
-})

@@ -1,13 +1,14 @@
 // @ts-check
-require('dotenv').config()
+require('dotenv').config({ quiet: true })
 const express = require('express')
+const fs = require('node:fs')
 const path = require('node:path')
 const cookieParser = require('cookie-parser')
 const logger = require('morgan')
-const createError = require('http-errors')
-const { requirePageAuth, requireXhrForUnsafe } = require('./lib/auth/middleware')
+const { requireXhrForUnsafe } = require('./lib/auth/middleware')
 const { getSecret } = require('./lib/auth/tokens')
 const { errorHandler } = require('./lib/errorHandler')
+const { notFound } = require('./lib/errors')
 
 // 啟動時檢查 JWT_SECRET，設定錯誤就不要啟動
 getSecret()
@@ -18,42 +19,48 @@ const app = express()
 app.set('trust proxy', 1)
 app.disable('x-powered-by')
 
-// view engine setup
-app.set('views', path.join(__dirname, 'views'))
-app.set('view engine', 'pug')
-
-app.use(logger(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'))
+if (process.env.NODE_ENV !== 'test') app.use(logger(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'))
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
-app.use(express.static(path.join(__dirname, 'public')))
-
-// 前端程式庫（直接由 node_modules 提供）
-app.use('/javascripts/bootstrap', express.static(path.join(__dirname, 'node_modules/bootstrap/dist/js')))
-app.use('/stylesheets/bootstrap', express.static(path.join(__dirname, 'node_modules/bootstrap/dist/css')))
-app.use('/javascripts/tabulator-tables', express.static(path.join(__dirname, 'node_modules/tabulator-tables/dist/js')))
-app.use('/stylesheets/tabulator-tables', express.static(path.join(__dirname, 'node_modules/tabulator-tables/dist/css')))
-app.use('/javascripts/fullcalendar', express.static(path.join(__dirname, 'node_modules/fullcalendar')))
-app.use('/javascripts/sweetalert2', express.static(path.join(__dirname, 'node_modules/sweetalert2/dist')))
-app.use('/stylesheets/sweetalert2', express.static(path.join(__dirname, 'node_modules/sweetalert2/dist')))
-app.use('/javascripts/axios', express.static(path.join(__dirname, 'node_modules/axios/dist')))
 
 // RESTful API
 app.use('/api/v1', requireXhrForUnsafe, require('./routes/api/v1'))
+app.use('/api', (req, res, next) => { next(notFound('找不到 API')) })
 
-// 頁面（伺服器端產生，之後改由 Vue 取代）
-app.use('/', require('./routes/index'))
-app.use('/calendar', requirePageAuth, require('./routes/calendar'))
-app.use('/room', requirePageAuth, require('./routes/room'))
-app.use('/member', requirePageAuth, require('./routes/member'))
-app.use('/case', requirePageAuth, require('./routes/case'))
-app.use('/talk', requirePageAuth, require('./routes/talk'))
-app.use('/close', requirePageAuth, require('./routes/close'))
-app.use('/report', requirePageAuth, require('./routes/report'))
-app.use('/users', requirePageAuth, require('./routes/users'))
+// 舊版頁面網址 → 新版（書籤與舊連結仍可使用）
+/** @type {Record<string, string>} */
+const LEGACY = {
+  '/calendar/view': '/calendar',
+  '/member/listview': '/members',
+  '/case/listview': '/cases',
+  '/talk/listview': '/talks',
+  '/report/DeptRecord': '/reports/dept',
+  '/report/TalkAllRecord': '/reports/talks',
+  '/report/CaseAllRecord': '/reports/cases',
+  '/report/PsyLeaveRecord': '/reports/psy-leaves',
+  '/users/view': '/admin/users',
+  '/room/view': '/admin/rooms'
+}
+app.get(Object.keys(LEGACY), (req, res) => { res.redirect(301, LEGACY[req.path]) })
 
-// catch 404 and forward to error handler
-app.use((req, res, next) => { next(createError(404)) })
+// Vue 前端（frontend/dist，由 npm run build 產生）
+const distDir = path.join(__dirname, 'frontend', 'dist')
+const indexHtml = path.join(distDir, 'index.html')
+// 帶雜湊檔名的資源可長期快取；index.html 每次都要重新確認
+app.use('/assets', express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }))
+app.use(express.static(distDir, { index: false, maxAge: '1h' }))
 
+// 其他 GET 一律交給前端路由（History 模式）
+app.get(/^(?!\/api\/).*/, (req, res, next) => {
+  if (!fs.existsSync(indexHtml)) {
+    res.status(503).type('text/plain; charset=utf-8').send('前端尚未建置，請先執行 npm run build。')
+    return
+  }
+  res.set('Cache-Control', 'no-cache')
+  res.sendFile(indexHtml, (err) => { if (err) next(err) })
+})
+
+app.use((req, res, next) => { next(notFound()) })
 app.use(errorHandler)
 
 module.exports = app

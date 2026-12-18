@@ -179,32 +179,3 @@ test('結案紀錄查詢與修改：範圍內可讀可改；心理師看不到�
   assert.equal((await psy.get(`/api/v1/cases/${ids.c1}/closure`)).status, 404)
   assert.equal((await psy.patch(`/api/v1/cases/${ids.c1}/closure`, { futureAdvice: 'x' })).status, 404)
 })
-
-test('頁面：清單、個案 modal（新建 / 修改）、結案紀錄表可正常 render；範圍外 404', async () => {
-  const mgr = await t.login('mgr')
-  const list = await mgr.get('/case/listview', { xhr: false })
-  assert.equal(list.status, 200)
-  assert.match(String(list.body), /tabulatorApi\('\/cases'\)/)
-
-  const newModal = await mgr.get('/case/view?id=0&memberId=2')
-  assert.equal(newModal.status, 200)
-  assert.match(String(newModal.body), /陳小華/)
-  assert.match(String(newModal.body), /確認送出/)
-
-  const editModal = await mgr.get(`/case/view?id=${ids.c2}`)
-  assert.equal(editModal.status, 200)
-  assert.match(String(editModal.body), /確認修改/)
-  assert.equal((await mgr.get('/case/view?id=0&memberId=999')).status, 404)
-
-  const closePage = await mgr.get(`/close/view?CaseRecordId=${ids.c1}`, { xhr: false })
-  assert.equal(closePage.status, 200)
-  assert.match(String(closePage.body), /修改結案紀錄/)
-  assert.match(String(closePage.body), /2026-03 ~ 2026-04/)
-
-  // 沒有晤談紀錄的個案不可開結案表
-  assert.equal((await mgr.get(`/close/view?CaseRecordId=${ids.c2}`, { xhr: false })).status, 422)
-
-  const psy = await t.login('psy')
-  assert.equal((await psy.get(`/case/view?id=${ids.c2}`)).status, 404)
-  assert.equal((await psy.get(`/close/view?CaseRecordId=${ids.c2}`, { xhr: false })).status, 404)
-})

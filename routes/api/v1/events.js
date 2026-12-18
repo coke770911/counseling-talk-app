@@ -14,6 +14,8 @@ const { notFound, forbidden, unprocessable } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, bool, dateTime, text, requiredText } = require('../../../lib/validate')
 
+const { notify, formatTw, dateTw } = require('../../../lib/notify')
+
 const router = express.Router()
 
 /** 每週重複的上限（週數） */
@@ -157,6 +159,17 @@ router.post('/', async (req, res) => {
       const caseRecord = await db.CaseRecord.findByPk(body.caserecordId, { transaction })
       if (caseRecord === null) throw unprocessable('個案不存在')
       if (body.caseAssign !== null) {
+        if (caseRecord.caseAssign !== body.caseAssign) {
+          notify({
+            accounts: [body.caseAssign],
+            type: 'case.assigned',
+            title: `你被指派個案：${caseRecord.memberName ?? ''}`,
+            body: '由行事曆排程時指派',
+            link: `/cases?open=${caseRecord.id}`,
+            actorAccount: p.account,
+            transaction
+          })
+        }
         await db.CaseRecord.update({ caseAssign: body.caseAssign }, { where: { id: body.caserecordId }, transaction })
       }
     }
@@ -182,6 +195,18 @@ router.post('/', async (req, res) => {
       })
     }
     const createdRows = await db.Calendar.bulkCreate(rows, { transaction })
+    if (body.caseAssign !== null) {
+      const times = body.weekrepeat > 0 ? `，每週重複共 ${body.weekrepeat + 1} 次` : ''
+      notify({
+        accounts: [body.caseAssign],
+        type: 'event.scheduled',
+        title: `新增排程：${formatTw(body.start)}`,
+        body: `${body.title}${times}`,
+        link: `/calendar?date=${dateTw(body.start)}`,
+        actorAccount: p.account,
+        transaction
+      })
+    }
     return createdRows.map(r => r.id)
   })
 
@@ -208,8 +233,20 @@ router.patch('/:id', async (req, res) => {
   const newEnd = changes.end === undefined ? ev.end : changes.end
   if (newEnd !== null && newEnd < newStart) throw unprocessable('結束時間不可早於開始時間')
 
+  const before = { start: ev.start, roomId: ev.roomId }
   await ev.update(changes)
   const fresh = await findEvent(eventId)
+  const moved = before.start.getTime() !== fresh.start.getTime() || before.roomId !== fresh.roomId
+  if (moved) {
+    notify({
+      accounts: [fresh.caseAssign, fresh.creator],
+      type: 'event.changed',
+      title: `排程異動：${fresh.title}`,
+      body: `${formatTw(before.start)} → ${formatTw(fresh.start)}`,
+      link: `/calendar?date=${dateTw(fresh.start)}`,
+      actorAccount: p.account
+    })
+  }
   ok(res, toDto(fresh.get({ plain: true }), p))
 })
 
@@ -218,6 +255,14 @@ router.delete('/:id', async (req, res) => {
   const ev = await findEvent(parse(id, req.params.id))
   if (!canModify(p, ev)) throw forbidden()
   await ev.destroy()
+  notify({
+    accounts: [ev.caseAssign, ev.creator],
+    type: 'event.cancelled',
+    title: `排程取消：${ev.title}`,
+    body: `原定 ${formatTw(ev.start)}`,
+    link: `/calendar?date=${dateTw(ev.start)}`,
+    actorAccount: p.account
+  })
   noContent(res)
 })
 

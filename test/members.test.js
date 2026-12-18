@@ -124,32 +124,3 @@ test('校務資料：參數化呼叫預存程序；查無資料 404', async () =
 test('未登入不可存取', async () => {
   assert.equal((await t.anon().get('/api/v1/members')).status, 401)
 })
-
-test('頁面：清單、新增、編輯可 render；不存在 404', async () => {
-  const c = await t.login('intern')
-  const list = await c.get('/member/listview', { xhr: false })
-  assert.equal(list.status, 200)
-  assert.match(String(list.body), /tabulatorApi\('\/members'\)/)
-
-  const blank = await c.get('/member/view/new', { xhr: false })
-  assert.equal(blank.status, 200)
-  assert.match(String(blank.body), /建檔人：實習生/)
-  assert.match(String(blank.body), /id="btn-create"/)
-
-  const m = await t.db.Member.findOne({ where: { uid: 'A1100001' } })
-  const edit = await c.get(`/member/view/${m.id}`, { xhr: false })
-  assert.equal(edit.status, 200)
-  const html = String(edit.body)
-  assert.match(html, /value="2004-05-10"/)
-  assert.match(html, /name="uid"[^>]*readonly/)
-  assert.match(html, /修改人：心理師/)
-  assert.match(html, /const originalUid = "A1100001"/)
-
-  // 沒有生日、建檔人帳號已不存在的資料也能 render
-  await t.db.Member.create({ uid: 'C3', name: '孤兒', creator: 'ghost', editor: 'ghost' })
-  const orphan = await t.db.Member.findOne({ where: { uid: 'C3' } })
-  assert.equal((await c.get(`/member/view/${orphan.id}`, { xhr: false })).status, 200)
-
-  assert.equal((await c.get('/member/view/99999', { xhr: false })).status, 404)
-  assert.equal((await c.get('/member/view/abc', { xhr: false })).status, 422)
-})

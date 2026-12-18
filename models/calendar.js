@@ -21,7 +21,8 @@ module.exports = (sequelize, DataTypes) => {
     caserecordId: DataTypes.INTEGER,
     caseAssign: DataTypes.STRING,
     roomId: DataTypes.INTEGER,
-    talkId: DataTypes.INTEGER,
+    // 0 表示尚未連結晤談紀錄（資料庫預設值為 0）
+    talkId: { type: DataTypes.INTEGER, defaultValue: 0 },
     start: DataTypes.DATE,
     end: DataTypes.DATE,
     allDay: DataTypes.BOOLEAN,

@@ -16,6 +16,9 @@ const { z, parse, color } = require('../../../lib/validate')
 
 const router = express.Router()
 
+// 站內通知
+router.use('/notifications', require('./notifications'))
+
 const PreferencesBody = z.object({
   color,
   textColor: color

@@ -20,6 +20,7 @@ process.env.COOKIE_SECURE = 'false'
 process.env.AUTH_API_KEY = 'test-key'
 
 const { legacyHash } = require('../lib/password')
+const { peekAnswerForTest } = require('../lib/captcha')
 const db = require('../models')
 const { ROLE } = require('../lib/roles')
 
@@ -129,7 +130,19 @@ function createClient (base) {
     /** @param {string} url @param {unknown} [body] @param {Parameters<typeof request>[2]} [o] */
     put: (url, body, o) => request('PUT', url, { ...o, body }),
     /** @param {string} url @param {Parameters<typeof request>[2]} [o] */
-    del: (url, o) => request('DELETE', url, o)
+    del: (url, o) => request('DELETE', url, o),
+    /**
+     * 取一張驗證碼並以正確答案登入（測試用）
+     * @param {string} account
+     * @param {string} password
+     * @param {{ captchaCode?: string }} [o] 指定驗證碼（測試錯誤情況）
+     */
+    async loginWithCaptcha (account, password, o = {}) {
+      const c = await request('GET', '/api/v1/auth/captcha')
+      const id = /** @type {{ data: { id: string } }} */ (c.body).data.id
+      const code = o.captchaCode ?? peekAnswerForTest(id) ?? ''
+      return request('POST', '/api/v1/auth/login', { body: { account, password, captchaId: id, captchaCode: code } })
+    }
   }
 }
 
@@ -177,7 +190,7 @@ async function setup () {
      */
     async login (account) {
       const c = createClient(base)
-      const r = await c.post('/api/v1/auth/login', { account, password: `pw-${account}` })
+      const r = await c.loginWithCaptcha(account, `pw-${account}`)
       if (r.status !== 200) throw new Error(`登入失敗 ${account}: ${r.status} ${JSON.stringify(r.body)}`)
       return c
     },

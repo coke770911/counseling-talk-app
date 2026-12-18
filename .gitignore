@@ -64,3 +64,5 @@ typings/
 config/
 
 sessions
+# Vue 前端建置輸出（部署時以 npm run build 產生）
+frontend/dist/
