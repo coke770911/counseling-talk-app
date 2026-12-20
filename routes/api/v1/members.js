@@ -10,6 +10,15 @@ const express = require('express')
 const { Op, QueryTypes } = require('sequelize')
 const db = require('../../../models')
 const { getPrincipal } = require('../../../lib/auth/middleware')
+const { audit, changedFields, changeSummary } = require('../../../lib/audit')
+
+/** 操作紀錄：基本資料欄位名稱 */
+const MEMBER_FIELD_LABELS = {
+  name: '姓名', cardId: '身分證字號', birthday: '出生年月日', sex: '性別', marry: '婚姻狀況',
+  dept: '系所', grade: '年級', class: '班級', mobile: '行動電話', tel: '市內電話', email: 'E-Mail',
+  isContact: '聯絡時可表明輔導中心', address: '住宿地址', regaddress: '戶籍地址',
+  contactName: '緊急聯絡人', contactRelation: '緊急聯絡人關係', contactTel: '緊急聯絡人電話', contactPhone: '緊急聯絡人手機'
+}
 const { ApiError, notFound, conflict } = require('../../../lib/errors')
 const { ok, created, paginate } = require('../../../lib/respond')
 const { z, parse, bool, text, requiredText, pagination } = require('../../../lib/validate')
@@ -147,6 +156,7 @@ router.get('/:uid', async (req, res) => {
   const uid = parse(uidParam, req.params.uid)
   const member = await findByUid(uid)
   if (member === null) throw notFound()
+  await audit(req, res, { action: 'view', resource: 'member', resourceId: uid })
   ok(res, serializeMember(member))
 })
 
@@ -235,6 +245,9 @@ router.post('/:uid/sync-school-profile', async (req, res) => {
     }
   }
   if (changed.length > 0) await member.update(changes)
+  // 開啟基本資料＝查看個人資料；教務處自動更新另記一筆
+  await audit(req, res, { action: 'view', resource: 'member', resourceId: uid })
+  if (changed.length > 0) await audit(req, res, { action: 'update', resource: 'member', resourceId: uid, summary: `依教務處資料更新：${changed.join('、')}` })
 
   const fresh = await findByUid(uid)
   if (fresh === null) throw notFound()
@@ -249,6 +262,7 @@ router.post('/', async (req, res) => {
   const member = await db.Member.create({ ...body, creator: p.account, editor: p.account })
   const fresh = await findByUid(member.uid)
   if (fresh === null) throw notFound()
+  await audit(req, res, { action: 'create', resource: 'member', resourceId: member.uid })
   created(res, `/api/v1/members/${encodeURIComponent(member.uid)}`, serializeMember(fresh))
 })
 
@@ -258,9 +272,12 @@ router.patch('/:uid', async (req, res) => {
   const body = parse(MemberPatch, req.body)
   const member = await db.Member.findOne({ where: { uid } })
   if (member === null) throw notFound()
+  // 生日以 YYYY-MM-DD 比較（serializeMember 已轉成台灣日期）
+  const fields = changedFields(serializeMember(member), body, MEMBER_FIELD_LABELS)
   await member.update({ ...body, editor: p.account })
   const fresh = await findByUid(uid)
   if (fresh === null) throw notFound()
+  await audit(req, res, { action: 'update', resource: 'member', resourceId: uid, summary: changeSummary(fields) })
   ok(res, serializeMember(fresh))
 })
 

@@ -11,6 +11,7 @@ const db = require('../../../models')
 const { SYSTEM_USER_ID } = require('../../../lib/roles')
 const { loadRoleAccess } = require('../../../lib/access')
 const { requirePermission, getPrincipal } = require('../../../lib/auth/middleware')
+const { audit, changedFields, changeSummary } = require('../../../lib/audit')
 const { revokeAllForUser } = require('../../../lib/auth/tokens')
 const { legacyHash } = require('../../../lib/password')
 const { notFound, conflict, forbidden, unprocessable } = require('../../../lib/errors')
@@ -86,6 +87,11 @@ router.get('/', async (req, res) => {
   ok(res, rows, { total: rows.length })
 })
 
+/** 操作紀錄：使用者欄位名稱 */
+const USER_FIELD_LABELS = {
+  username: '姓名', color: '行事曆顏色', textColor: '文字顏色', userauthId: '角色', isDisabled: '停用狀態'
+}
+
 router.get('/:id', async (req, res) => {
   const user = await findUser(parse(id, req.params.id))
   if (user === null) throw notFound()
@@ -108,6 +114,7 @@ router.post('/', async (req, res) => {
     tokenVersion: 0
   })
   const fresh = await findUser(user.id)
+  await audit(req, res, { action: 'create', resource: 'user', resourceId: user.id, summary: `帳號 ${body.account}，角色 ${body.userauthId}` })
   created(res, `/api/v1/users/${user.id}`, fresh)
 })
 
@@ -127,9 +134,17 @@ router.patch('/:id', async (req, res) => {
   }
   if (body.userauthId !== undefined) await assertRoleExists(body.userauthId)
 
+  /** @type {string[]} */
+  let fields = []
+  /** @type {string} */
+  let account = ''
   await db.sequelize.transaction(async (transaction) => {
     const user = await db.UserData.findOne({ where: { id: userId }, transaction })
     if (user === null) throw notFound()
+    account = user.account
+    // 密碼只記「有修改」，不比對內容
+    fields = changedFields(user.get({ plain: true }), { ...body, password: undefined }, USER_FIELD_LABELS)
+    if (body.password !== undefined) fields.push('密碼')
 
     /** @type {Partial<import('../../../models/types').UserDataAttrs>} */
     const changes = {}
@@ -149,6 +164,7 @@ router.patch('/:id', async (req, res) => {
     // 改角色、停用、改密碼：既有登入全部失效
     if (securityChanged) await revokeAllForUser(userId, transaction)
   })
+  await audit(req, res, { action: 'update', resource: 'user', resourceId: userId, summary: `帳號 ${account}；${changeSummary(fields)}` })
 
   ok(res, await findUser(userId))
 })

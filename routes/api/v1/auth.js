@@ -11,6 +11,7 @@ const db = require('../../../models')
 const { verifyCredentials } = require('../../../services/authApi')
 const tokens = require('../../../lib/auth/tokens')
 const { requireApiAuth, getPrincipal } = require('../../../lib/auth/middleware')
+const { audit } = require('../../../lib/audit')
 const { loadRoleAccess } = require('../../../lib/access')
 const { ApiError } = require('../../../lib/errors')
 const { ok, noContent } = require('../../../lib/respond')
@@ -89,9 +90,11 @@ router.post('/login', loginLimiter, async (req, res) => {
   /**
    * @param {number} status
    * @param {string} detail
+   * @param {string} reason 操作紀錄用的失敗原因（不回給前端）
    * @returns {Promise<never>}
    */
-  const fail = async (status, detail) => {
+  const fail = async (status, detail, reason) => {
+    await audit(req, res, { action: 'login.failed', resource: 'auth', actor: null, account: account === '' ? undefined : account, summary: reason })
     await waitAtLeast(startedAt, LOGIN_FAIL_MIN_MS)
     if (status === 400) throw new ApiError(400, '驗證碼錯誤', { detail, errors: { captchaCode: detail } })
     throw new ApiError(status, status === 401 ? '登入失敗' : '服務暫時無法使用', { detail })
@@ -104,9 +107,9 @@ router.post('/login', loginLimiter, async (req, res) => {
   const captchaCode = body.success ? body.data.captchaCode : ''
 
   // 1. 驗證碼（一次性：驗過即作廢）
-  if (captchaId === '' || !verifyCaptcha(captchaId, captchaCode)) return fail(400, MSG_CAPTCHA)
+  if (captchaId === '' || !verifyCaptcha(captchaId, captchaCode)) return fail(400, MSG_CAPTCHA, '驗證碼錯誤或已過期')
   // 2. 帳密：帳號不存在、格式錯誤、密碼錯誤都回同一訊息與狀態碼
-  if (account === '' || password === '') return fail(401, MSG_INVALID)
+  if (account === '' || password === '') return fail(401, MSG_INVALID, '帳號或密碼未填')
 
   let user
   let authStatus
@@ -120,18 +123,19 @@ router.post('/login', loginLimiter, async (req, res) => {
       : await findActiveUser({ account, password: legacyHash(password) })
   } catch (err) {
     console.error('[login] 登入處理發生錯誤', err)
-    return fail(503, MSG_UNAVAILABLE)
+    return fail(503, MSG_UNAVAILABLE, '登入處理發生錯誤')
   }
 
   if (user === null) {
     if (authStatus.status === 'unavailable') {
       console.error(`[login] 驗證服務無法使用：${authStatus.reason}`)
-      return fail(503, MSG_UNAVAILABLE)
+      return fail(503, MSG_UNAVAILABLE, '驗證服務無法使用')
     }
-    return fail(401, MSG_INVALID)
+    return fail(401, MSG_INVALID, '帳號或密碼錯誤、或帳號未開通／已停用')
   }
 
   const principal = await tokens.issueLoginTokens(res, user.get({ plain: true }), req.get('user-agent'))
+  await audit(req, res, { action: 'login', resource: 'auth', actor: principal, summary: authStatus.status === 'success' ? '校內帳號驗證' : '本機密碼' })
   ok(res, await publicUser(principal))
 })
 
@@ -140,7 +144,10 @@ router.post('/logout', async (req, res) => {
   /** @type {Record<string, unknown>} */
   const cookies = req.cookies ?? {}
   const rt = cookies[tokens.COOKIE_REFRESH]
+  const at = cookies[tokens.COOKIE_ACCESS]
+  const who = typeof at === 'string' && at !== '' ? await tokens.verifyAccessToken(at) : null
   if (typeof rt === 'string' && rt !== '') await tokens.revokeRefreshFamily(rt)
+  if (who !== null) await audit(req, res, { action: 'logout', resource: 'auth', actor: who })
   tokens.clearAuthCookies(res)
   noContent(res)
 })

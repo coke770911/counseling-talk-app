@@ -10,7 +10,7 @@ export const ROLE = /** @type {const} */ ({ ADMIN: 1, CASE_MANAGER: 2, COUNSELOR
 
 /**
  * 權限項目（與後端 lib/access.js 一致）
- * @typedef {'case.create' | 'case.edit' | 'case.delete' | 'case.close' | 'talk.manageAll' | 'event.manageAll' | 'report.full' | 'room.manage' | 'user.manage'} Permission
+ * @typedef {'case.create' | 'case.edit' | 'case.delete' | 'case.close' | 'talk.manageAll' | 'event.manageAll' | 'report.full' | 'room.manage' | 'user.manage' | 'audit.view'} Permission
  */
 /** @typedef {'all' | 'managed' | 'assigned'} DataScope */
 
@@ -42,7 +42,7 @@ export function can (perm) {
 }
 
 /** 是否可進入系統設定（任一管理權限） */
-export const canAdmin = computed(() => can('user.manage') || can('room.manage'))
+export const canAdmin = computed(() => can('user.manage') || can('room.manage') || can('audit.view'))
 
 /**
  * 向伺服器確認登入狀態（cookie 由瀏覽器自動帶）

@@ -27,6 +27,7 @@ const routes = [
       { path: 'reports/psy-leaves', name: 'report-psy-leaves', component: () => import('./views/reports/PsyLeaveReport.vue'), meta: { title: '心理假查詢', perm: 'report.full' } },
       { path: 'admin/users', name: 'admin-users', component: () => import('./views/admin/UserAdmin.vue'), meta: { title: '使用者管理', perm: 'user.manage' } },
       { path: 'admin/roles', name: 'admin-roles', component: () => import('./views/admin/RoleAdmin.vue'), meta: { title: '角色管理', perm: 'user.manage' } },
+      { path: 'admin/audit-logs', name: 'admin-audit-logs', component: () => import('./views/admin/AuditLogView.vue'), meta: { title: '操作紀錄', perm: 'audit.view' } },
       { path: 'admin/rooms', name: 'admin-rooms', component: () => import('./views/admin/RoomAdmin.vue'), meta: { title: '空間設定', perm: 'room.manage' } },
       { path: 'notifications', name: 'notifications', component: () => import('./views/NotificationList.vue'), meta: { title: '通知' } }
     ]

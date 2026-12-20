@@ -9,6 +9,7 @@ const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
 const { getPrincipal } = require('../../../lib/auth/middleware')
+const { audit } = require('../../../lib/audit')
 const { notFound, forbidden, unprocessable } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, bool, dateTime, text, requiredText } = require('../../../lib/validate')
@@ -211,6 +212,10 @@ router.post('/', async (req, res) => {
 
   const events = await db.Calendar.findAll({ where: { id: createdIds }, include: includeAssign, order: [['start', 'ASC']] })
   const data = events.map(e => toDto(e.get({ plain: true }), p))
+  await audit(req, res, {
+    action: 'create', resource: 'event', resourceId: createdIds[0],
+    summary: `${formatTw(body.start)}${body.weekrepeat > 0 ? `，每週重複共 ${body.weekrepeat + 1} 次` : ''}${body.caserecordId !== null ? `；個案 ${body.caserecordId}` : ''}`
+  })
   created(res, `/api/v1/events/${createdIds[0]}`, data)
 })
 
@@ -236,6 +241,11 @@ router.patch('/:id', async (req, res) => {
   await ev.update(changes)
   const fresh = await findEvent(eventId)
   const moved = before.start.getTime() !== fresh.start.getTime() || before.roomId !== fresh.roomId
+  /** @type {string[]} */
+  const fields = []
+  if (before.start.getTime() !== fresh.start.getTime()) fields.push(`時間 ${formatTw(before.start)} → ${formatTw(fresh.start)}`)
+  if (before.roomId !== fresh.roomId) fields.push('空間')
+  await audit(req, res, { action: 'update', resource: 'event', resourceId: eventId, summary: fields.length === 0 ? '調整時間長度或全天' : fields.join('；') })
   if (moved) {
     notify({
       accounts: [fresh.caseAssign, fresh.creator],
@@ -254,6 +264,7 @@ router.delete('/:id', async (req, res) => {
   const ev = await findEvent(parse(id, req.params.id))
   if (!canModify(p, ev)) throw forbidden()
   await ev.destroy()
+  await audit(req, res, { action: 'delete', resource: 'event', resourceId: ev.id, summary: `原定 ${formatTw(ev.start)}` })
   notify({
     accounts: [ev.caseAssign, ev.creator],
     type: 'event.cancelled',

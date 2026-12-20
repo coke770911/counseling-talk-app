@@ -29,6 +29,7 @@ router.use('/events', require('./events'))
 router.use('/cases', require('./cases'))
 router.use('/members', require('./members'))
 router.use('/reports', require('./reports'))
+router.use('/audit-logs', require('./audit-logs'))
 // 晤談紀錄同時提供 /talk-records 與 /cases/:caseId/talk-records，內部路徑自行帶前綴
 router.use('/', require('./talk-records'))
 

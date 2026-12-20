@@ -18,6 +18,7 @@ const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
 const { getPrincipal } = require('../../../lib/auth/middleware')
+const { audit, changedFields, changeSummary } = require('../../../lib/audit')
 const { ApiError, notFound, forbidden, conflict, unprocessable } = require('../../../lib/errors')
 const { ok, created, noContent, paginate } = require('../../../lib/respond')
 const { z, parse, id, dateTime, text, themeIds, pagination } = require('../../../lib/validate')
@@ -93,6 +94,12 @@ function canModifyRecord (record, caseRecord, p) {
 
 /** 主題：未勾選時轉成空陣列，讓錯誤訊息是「至少選擇一個主題」 */
 const themesField = z.preprocess(v => v ?? [], themeIds)
+
+/** 操作紀錄：晤談紀錄欄位名稱 */
+const TALK_FIELD_LABELS = {
+  keyinDate: '晤談日期', refProcessesId: '處理方式', refLevelId: '危機評估',
+  themes: '會談主題', talkContent: '晤談內容', processPlan: '評估處遇及未來計畫'
+}
 
 const TalkCreate = z.object({
   keyinDate: dateTime,
@@ -179,6 +186,7 @@ router.get('/talk-records/:id', async (req, res) => {
   const talkId = parse(id, req.params.id)
   const record = await findInScope(talkId, getPrincipal(res))
   if (record === null) throw notFound()
+  await audit(req, res, { action: 'view', resource: 'talk', resourceId: talkId, summary: `個案 ${record.caseId}` })
   ok(res, record)
 })
 
@@ -230,6 +238,7 @@ router.post('/cases/:caseId/talk-records', async (req, res) => {
     }
     return newRecord
   })
+  await audit(req, res, { action: 'create', resource: 'talk', resourceId: record.id, summary: `個案 ${caseId}` })
   created(res, `/api/v1/talk-records/${record.id}`, record)
 })
 
@@ -268,6 +277,8 @@ router.patch('/talk-records/:id', async (req, res) => {
   if (body.talkContent !== undefined) changes.talkContent = body.talkContent
   if (body.processPlan !== undefined) changes.processPlan = body.processPlan
 
+  // 修改前先比對有變動的欄位（只記欄位名稱）
+  const fields = changedFields({ ...record.get({ plain: true }), themes: record.refTheme }, body, TALK_FIELD_LABELS)
   await db.sequelize.transaction(async (transaction) => {
     if (changes.keyinDate !== undefined) {
       await assertNotDuplicate(record.caseId, record.keyinUser, changes.keyinDate, record.id, transaction)
@@ -275,6 +286,7 @@ router.patch('/talk-records/:id', async (req, res) => {
     await record.update(changes, { transaction })
   })
   const fresh = await findInScope(talkId, p)
+  await audit(req, res, { action: 'update', resource: 'talk', resourceId: talkId, summary: `個案 ${record.caseId}；${changeSummary(fields)}` })
   ok(res, fresh)
 })
 
@@ -283,6 +295,7 @@ router.delete('/talk-records/:id', async (req, res) => {
   const talkId = parse(id, req.params.id)
   const record = await loadModifiable(talkId, getPrincipal(res))
   await record.destroy()
+  await audit(req, res, { action: 'delete', resource: 'talk', resourceId: talkId, summary: `個案 ${record.caseId}` })
   noContent(res)
 })
 

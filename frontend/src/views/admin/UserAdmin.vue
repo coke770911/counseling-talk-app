@@ -151,7 +151,7 @@ async function onExport () {
       { title: '角色', key: 'titleName', width: 14 },
       { title: '狀態', key: 'status', width: 8 },
       { title: '最後變更日期', key: 'updatedAt', width: 20 }
-    ], '權限清單.xlsx')
+    ], '權限清單.xlsx', { resource: 'user' })
   } catch {
     message.error('下載失敗，請稍後再試。')
   } finally {

@@ -49,7 +49,7 @@ async function seed () {
     await db.sequelize.query('PRAGMA foreign_keys = OFF')
   }
   // 角色與權限：與 migration 20261220000001 的預設相同
-  const ALL = 'case.create,case.edit,case.delete,case.close,talk.manageAll,event.manageAll,report.full,room.manage,user.manage'
+  const ALL = 'case.create,case.edit,case.delete,case.close,talk.manageAll,event.manageAll,report.full,room.manage,user.manage,audit.view'
   await db.UserAuth.bulkCreate([
     { id: 1, titleName: '總個管員', dataScope: 'all', permissions: ALL },
     { id: 2, titleName: '個管員', dataScope: 'managed', permissions: 'case.create,case.edit,case.close,event.manageAll' },

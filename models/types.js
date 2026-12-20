@@ -40,6 +40,14 @@
  */
 
 /**
+ * @typedef {{
+ *   id: number, userId: number | null, account: string | null, username: string | null,
+ *   action: string, resource: string, resourceId: string | null, summary: string | null,
+ *   ip: string | null, userAgent: string | null, createdAt: Date
+ * }} AuditLogAttrs
+ */
+
+/**
  * @typedef {Timestamps & {
  *   id: number, title: string, eventColor: string, isDisabled: boolean,
  *   isDisabledName?: string, updatedLocal?: string
@@ -102,6 +110,7 @@
  * @property {ModelOf<UserAuthAttrs>} UserAuth
  * @property {ModelOf<RefreshTokenAttrs>} RefreshToken
  * @property {ModelOf<NotificationAttrs>} Notification
+ * @property {ModelOf<AuditLogAttrs>} AuditLog
  * @property {ModelOf<RoomAttrs>} Room
  * @property {ModelOf<CalendarAttrs>} Calendar
  * @property {ModelOf<CaseRecordAttrs>} CaseRecord

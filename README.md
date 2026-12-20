@@ -1,6 +1,6 @@
 # 諮商管理系統（counseling-talk-app）
 
-目前版本：1.2.0
+目前版本：1.2.1
 
 ## 技術架構
 
@@ -9,7 +9,7 @@
 | Node.js | 24 以上（`package.json` 的 `engines`） |
 | Web 框架 | Express 5 |
 | ORM | Sequelize 6 + tedious（SQL Server） |
-| 前端 | Vue 3 + Vite + Naive UI + FullCalendar（`frontend/`），建置後由 Express 同一個 port 提供 |
+| 前端 | Vue 3 + Vite + Naive UI + FullCalendar（`frontend/`），建置後由 Express 同一個 port 提供；空間排程用的 FullCalendar 付費外掛採非商業授權（`CC-Attribution-NonCommercial-NoDerivatives`） |
 | 認證 | JWT（httpOnly cookie）+ 可撤銷的 refresh token，登入驗證走校內 REST API |
 | 型別 | JSDoc + `// @ts-check`，外部輸入用 zod 驗證，`npm run typecheck` 檢查 |
 | 測試 | `node:test`：記憶體 SQLite（`npm test`）或 SQL Server 測試庫（`npm run test:mssql`） |
@@ -29,7 +29,8 @@ lib/
   captcha.js           登入圖形驗證碼（4 碼數字，SVG 筆畫）
   rateLimit.js         每 IP 次數限制
   notify.js            發送站內通知
-  jobs/notifications.js 晤談紀錄待填檢查、清除 90 天前通知（每小時）
+  audit.js             寫入操作紀錄（只記欄位名稱，不存資料內容）
+  jobs/notifications.js 晤談紀錄待填檢查、清除 90 天前通知與 3 年前操作紀錄（每小時）
   errors.js            ApiError 與常用錯誤
   errorHandler.js      錯誤轉成 problem+json
   validate.js          zod 驗證與共用欄位
@@ -95,6 +96,34 @@ npm run typecheck:web
 npm test
 ```
 
+
+### 正式機更新
+
+正式機以 pm2 執行、IIS 反向代理到 8050。`public/` 不進版控，每次更新都要在正式機重新建置：
+
+```powershell
+git pull
+```
+
+```powershell
+npm ci
+```
+
+```powershell
+npm run build
+```
+
+```powershell
+npm run db:migrate -- --env production
+```
+
+```powershell
+pm2 restart <pm2 中的程式名稱>
+```
+
+- 正式機需要 Node.js 24 以上；程式名稱用 `pm2 list` 查。
+- 更新前比對 `.env.example`，`.env` 缺的參數鍵要補上。
+- 有新的 migration 時要先執行；已執行過的不會重複執行。
 
 ### SQL Server 測試庫
 
@@ -185,8 +214,25 @@ npm test
 | 角色 | `GET /roles/meta`、`GET /roles`、`GET /roles/:id`、`POST /roles`、`PATCH /roles/:id`、`DELETE /roles/:id` | `user.manage`；不可拿掉自己角色的 `user.manage`、不可刪除自己的角色；仍有帳號使用的角色不可刪（409） |
 | 報表 | `GET /reports/dept-talk-counts?from=&to=` | 登入者 |
 | 報表 | `GET /reports/talk-records?from=&to=`、`/reports/cases?from=&to=`、`/reports/psy-leaves?semester=` | 管理者 |
+| 操作紀錄 | `GET /audit-logs/meta`、`GET /audit-logs?from=&to=&account=&action=&resource=&resourceId=&q=&page=&pageSize=` | `audit.view` |
+| 操作紀錄 | `POST /audit-logs/exports`（前端匯出 Excel 後回報，`resource` 限 `report`／`calendar`／`user`） | 登入者 |
 
 （以上路徑皆以 `/api/v1` 開頭）
+
+## 操作紀錄
+
+「系統設定 → 操作紀錄」可依日期、使用者、動作、對象查詢（需要 `audit.view` 權限）。紀錄保留 3 年，每小時的定時工作會清除更舊的資料。
+
+| 動作 | 記錄時機 |
+|---|---|
+| 登入／登入失敗／登出 | 登入失敗記錄輸入的帳號與原因（驗證碼錯誤、帳密錯誤、服務無法使用），不記密碼 |
+| 新增／修改／刪除 | 個案、結案紀錄、晤談紀錄、基本資料、行事曆事件、使用者、角色、空間 |
+| 查看 | 開啟基本資料、晤談紀錄、結案紀錄 |
+| 查詢 | 統計報表（區間與筆數） |
+| 匯出 | 報表、行事曆、權限清單的 Excel（由前端回報） |
+
+- 修改只記**欄位名稱**（例如「修改：晤談內容、危機評估」），不存資料內容，避免操作紀錄變成第二份敏感資料；角色記錄權限的增減項目。
+- 每筆記錄帳號、姓名、IP、瀏覽器。寫入失敗只記到主控台，不影響原本的操作。
 
 ## 站內通知
 
@@ -223,6 +269,7 @@ npm test
 | `report.full` | 晤談紀錄、個案紀錄、心理假報表（學群系所統計所有人都能看） |
 | `room.manage` | 空間設定 |
 | `user.manage` | 使用者管理與角色管理 |
+| `audit.view` | 查看操作紀錄（migration `20261220000003` 預設給角色 1） |
 
 既有四個角色由 migration `20261220000001` 設定成與原本程式寫死的行為相同：
 
@@ -243,6 +290,7 @@ npm test
 | `20261219000002-create-refresh-token.js` | `RefreshTokens` 資料表 |
 | `20261219000003-add-unique-indexes.js` | 唯一索引（防重複建立）。**執行前請先用檔案內的檢查 SQL 確認既有資料沒有重複** |
 | `20261219000004-create-notification.js` | `Notifications` 資料表（站內通知） |
+| `20261220000003-create-audit-log.js` | `AuditLogs` 資料表（操作紀錄），並把 `audit.view` 權限加給角色 1 |
 | `20261220000002-fix-report-procs.js` | 修正三支報表預存程序：結束日整天都算、學群系所「人數」改為不重複學生、排除已刪除的個案／晤談紀錄（修改內容見 `lib/reportProcs.js`，執行時讀出現有定義局部取代，不把連結伺服器位址放進版控） |
 | `20261220000001-add-role-permissions.js` | `UserAuths` 加上 `description`、`dataScope`、`permissions`（角色管理），並設定既有四個角色 |
 
@@ -257,6 +305,7 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261220 新增操作紀錄（登入登出、資料異動、系統設定、查看個案資料與匯出；保留 3 年）
 - 20261220 修正報表：查詢結束日當天的紀錄會算進去、學群系所「人數」改為不重複學生；開啟基本資料時自動依教務處資料更新系所、年級、班級、聯絡方式、緊急聯絡人
 - 20261220 行事曆可匯出目前顯示區間的事件（Excel）；諮商紀錄可依燈號（危機評估）篩選；使用者管理預設不顯示停用帳號
 - 20261220 新增角色管理（角色的資料範圍與權限可自行設定）；前端一律編譯到後端 public/，開發與正式都只用一個 port

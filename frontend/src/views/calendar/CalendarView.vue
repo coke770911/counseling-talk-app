@@ -134,7 +134,7 @@ async function onExport () {
       { title: '個案編號', key: 'caseId', width: 10 },
       { title: '備註', key: 'content', width: 36 },
       { title: '建立者', key: 'creator', width: 12 }
-    ], `行事曆_${ymd(activeStart)}_${ymd(last)}.xlsx`)
+    ], `行事曆_${ymd(activeStart)}_${ymd(last)}.xlsx`, { resource: 'calendar' })
   } catch (err) {
     message.error(errorMessage(err, '匯出失敗，請稍後再試。'))
   } finally {
@@ -150,6 +150,8 @@ function refetch () {
 /** @type {import('vue').ShallowRef<CalendarOptions>} */
 const options = shallowRef({
   plugins: [resourceTimeGridPlugin, timeGridPlugin, dayGridPlugin, listPlugin, interactionPlugin],
+  // 空間排程（resource-timegrid）是 FullCalendar 付費外掛；校內非商業使用採非商業授權（公開授權字串，不是機密）
+  schedulerLicenseKey: 'CC-Attribution-NonCommercial-NoDerivatives',
   locale: zhTwLocale,
   initialView: 'resourceTimeGridFourDay',
   initialDate: queryDate(),

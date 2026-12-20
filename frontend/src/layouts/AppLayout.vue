@@ -63,6 +63,7 @@ const menuOptions = computed(() => {
       )
     }
     if (can('room.manage')) admin.push({ key: '/admin/rooms', label: link('/admin/rooms', '空間設定') })
+    if (can('audit.view')) admin.push({ key: '/admin/audit-logs', label: link('/admin/audit-logs', '操作紀錄') })
     items.push({ key: 'admin', label: '系統設定', icon: renderIcon(Settings), children: admin })
   }
   return items
@@ -71,7 +72,7 @@ const menuOptions = computed(() => {
 /** 目前頁面對應的選單項目（子頁面歸到上層） */
 const activeKey = computed(() => {
   const p = route.path
-  const keys = ['/calendar', '/members', '/cases', '/talks', '/reports/dept', '/reports/talks', '/reports/cases', '/reports/psy-leaves', '/admin/users', '/admin/roles', '/admin/rooms']
+  const keys = ['/calendar', '/members', '/cases', '/talks', '/reports/dept', '/reports/talks', '/reports/cases', '/reports/psy-leaves', '/admin/users', '/admin/roles', '/admin/rooms', '/admin/audit-logs']
   return keys.find(k => p === k || p.startsWith(k + '/')) ?? null
 })
 

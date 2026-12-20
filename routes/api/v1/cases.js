@@ -14,6 +14,17 @@ const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
 const { requirePermission, getPrincipal } = require('../../../lib/auth/middleware')
+const { audit, changedFields, changeSummary } = require('../../../lib/audit')
+
+/** 操作紀錄：個案欄位名稱 */
+const CASE_FIELD_LABELS = {
+  memberIdentity: '個案身份', memberSource: '個案來源', caseManage: '個管員', caseAssign: '心理師'
+}
+/** 操作紀錄：結案紀錄欄位名稱 */
+const CLOSURE_FIELD_LABELS = {
+  closeReason: '結案原因', themes: '會談主題', evaluationAnalysis: '問題評估、分析',
+  targetAchievement: '目標達成情形', processed: '處理情形', futureAdvice: '未來建議'
+}
 const { notFound, conflict, unprocessable, ApiError } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, text, requiredText, themeIds } = require('../../../lib/validate')
@@ -223,6 +234,7 @@ router.post('/', requirePermission('case.create'), async (req, res) => {
     })
     return caseRow
   })
+  await audit(req, res, { action: 'create', resource: 'case', resourceId: row.id, summary: `學號 ${row.memberUid}` })
   created(res, `/api/v1/cases/${row.id}`, row)
 })
 
@@ -233,8 +245,11 @@ router.patch('/:id', requirePermission('case.edit'), async (req, res) => {
   const p = getPrincipal(res)
   await Promise.all([assertStaff(body.caseManage, 'caseManage'), assertStaff(body.caseAssign, 'caseAssign')])
 
+  /** @type {string[]} */
+  let fields = []
   const row = await db.sequelize.transaction(async (transaction) => {
     const caseRow = await findCaseInScope(p, caseId, transaction)
+    fields = changedFields(caseRow.get({ plain: true }), body, CASE_FIELD_LABELS)
     const newSource = body.memberSource ?? caseRow.memberSource
     if (!caseRow.isClose && newSource !== caseRow.memberSource) {
       const dup = await db.CaseRecord.findOne({
@@ -258,6 +273,7 @@ router.patch('/:id', requirePermission('case.edit'), async (req, res) => {
     }
     return caseRow
   })
+  await audit(req, res, { action: 'update', resource: 'case', resourceId: caseId, summary: changeSummary(fields) })
   ok(res, row)
 })
 
@@ -266,6 +282,7 @@ router.delete('/:id', requirePermission('case.delete'), async (req, res) => {
   const caseId = parse(id, req.params.id)
   const deleted = await db.CaseRecord.destroy({ where: { id: caseId } })
   if (deleted === 0) throw notFound('找不到個案')
+  await audit(req, res, { action: 'delete', resource: 'case', resourceId: caseId })
   noContent(res)
 })
 
@@ -280,6 +297,7 @@ router.get('/:id/closure', async (req, res) => {
     where: { caseId }
   })
   if (closure === null) throw notFound('尚無結案紀錄')
+  await audit(req, res, { action: 'view', resource: 'closure', resourceId: caseId })
   ok(res, closureJson(closure))
 })
 
@@ -332,6 +350,7 @@ router.post('/:id/closure', requirePermission('case.close'), async (req, res) =>
     }
     return row
   })
+  await audit(req, res, { action: 'create', resource: 'closure', resourceId: caseId, summary: '建立結案紀錄並結案' })
   created(res, `/api/v1/cases/${caseId}/closure`, closureJson(closure))
 })
 
@@ -344,7 +363,9 @@ router.patch('/:id/closure', requirePermission('case.close'), async (req, res) =
   const closure = await db.CloseRecord.findOne({ where: { caseId } })
   if (closure === null) throw notFound('尚無結案紀錄')
   const { themes, ...rest } = body
+  const fields = changedFields({ ...closure.get({ plain: true }), themes: closure.refTheme }, body, CLOSURE_FIELD_LABELS)
   await closure.update(themes === undefined ? rest : { ...rest, refTheme: themes })
+  await audit(req, res, { action: 'update', resource: 'closure', resourceId: caseId, summary: changeSummary(fields) })
   ok(res, closureJson(closure))
 })
 

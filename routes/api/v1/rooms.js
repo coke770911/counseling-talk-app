@@ -8,6 +8,10 @@
 const express = require('express')
 const db = require('../../../models')
 const { requirePermission, getPrincipal } = require('../../../lib/auth/middleware')
+const { audit, changedFields, changeSummary } = require('../../../lib/audit')
+
+/** 操作紀錄：空間欄位名稱 */
+const ROOM_FIELD_LABELS = { title: '名稱', eventColor: '顏色', isDisabled: '停用狀態' }
 const { notFound, forbidden, conflict } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, bool, requiredText, color } = require('../../../lib/validate')
@@ -61,6 +65,7 @@ router.post('/', requirePermission('room.manage'), async (req, res) => {
   const body = parse(RoomCreate, req.body)
   await assertTitleUnique(body.title)
   const room = await db.Room.create(body)
+  await audit(req, res, { action: 'create', resource: 'room', resourceId: room.id, summary: room.title })
   created(res, `/api/v1/rooms/${room.id}`, room)
 })
 
@@ -70,7 +75,10 @@ router.patch('/:id', requirePermission('room.manage'), async (req, res) => {
   const room = await db.Room.findByPk(roomId)
   if (room === null) throw notFound()
   if (body.title !== undefined) await assertTitleUnique(body.title, roomId)
+  const fields = changedFields(room.get({ plain: true }), body, ROOM_FIELD_LABELS)
+  const title = room.title
   await room.update(body)
+  await audit(req, res, { action: 'update', resource: 'room', resourceId: roomId, summary: `${title}；${changeSummary(fields)}` })
   ok(res, room)
 })
 
@@ -78,6 +86,7 @@ router.delete('/:id', requirePermission('room.manage'), async (req, res) => {
   const roomId = parse(id, req.params.id)
   const deleted = await db.Room.destroy({ where: { id: roomId } })
   if (deleted === 0) throw notFound()
+  await audit(req, res, { action: 'delete', resource: 'room', resourceId: roomId })
   noContent(res)
 })
 

@@ -9,6 +9,7 @@ const express = require('express')
 const { QueryTypes } = require('sequelize')
 const db = require('../../../models')
 const { requirePermission } = require('../../../lib/auth/middleware')
+const { audit } = require('../../../lib/audit')
 const { ok } = require('../../../lib/respond')
 const { z, parse } = require('../../../lib/validate')
 
@@ -38,6 +39,7 @@ async function runProc (sql, replacements) {
 router.get('/dept-talk-counts', async (req, res) => {
   const q = parse(DateRange, req.query)
   const rows = await runProc('[dbo].[getDeptTalkCount] :sdate , :edate ;', { sdate: q.from, edate: q.to })
+  await audit(req, res, { action: 'query', resource: 'report', summary: `學群系所統計 ${q.from}～${q.to}，${rows.length} 筆` })
   ok(res, rows, { total: rows.length })
 })
 
@@ -45,18 +47,21 @@ router.get('/dept-talk-counts', async (req, res) => {
 router.get('/talk-records', requirePermission('report.full'), async (req, res) => {
   const q = parse(DateRange, req.query)
   const rows = await runProc('[dbo].[getTalkAllRecord] :sdate , :edate ;', { sdate: q.from, edate: q.to })
+  await audit(req, res, { action: 'query', resource: 'report', summary: `晤談紀錄查詢 ${q.from}～${q.to}，${rows.length} 筆` })
   ok(res, rows, { total: rows.length })
 })
 
 router.get('/cases', requirePermission('report.full'), async (req, res) => {
   const q = parse(DateRange, req.query)
   const rows = await runProc('[dbo].[getCaseAllRecord] :sdate , :edate ;', { sdate: q.from, edate: q.to })
+  await audit(req, res, { action: 'query', resource: 'report', summary: `個案紀錄查詢 ${q.from}～${q.to}，${rows.length} 筆` })
   ok(res, rows, { total: rows.length })
 })
 
 router.get('/psy-leaves', requirePermission('report.full'), async (req, res) => {
   const q = parse(SemesterQuery, req.query)
   const rows = await runProc('[dbo].[getPsyLeaveRecord] :smtr ;', { smtr: q.semester })
+  await audit(req, res, { action: 'query', resource: 'report', summary: `心理師請假統計 ${q.semester}，${rows.length} 筆` })
   ok(res, rows, { total: rows.length })
 })
 

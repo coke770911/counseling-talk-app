@@ -10,6 +10,7 @@ const express = require('express')
 const { Op } = require('sequelize')
 const db = require('../../../models')
 const { requirePermission, getPrincipal } = require('../../../lib/auth/middleware')
+const { audit } = require('../../../lib/audit')
 const { notFound, forbidden, conflict } = require('../../../lib/errors')
 const { ok, created, noContent } = require('../../../lib/respond')
 const { z, parse, id, requiredText } = require('../../../lib/validate')
@@ -19,6 +20,23 @@ const {
 } = require('../../../lib/access')
 
 const router = express.Router()
+/**
+ * @param {readonly string[]} keys
+ * @returns {string}
+ */
+function permissionLabels (keys) {
+  if (keys.length === 0) return '無'
+  return keys.map(k => PERMISSIONS.find(p => p.key === k)?.label ?? k).join('、')
+}
+
+/**
+ * @param {string} key
+ * @returns {string}
+ */
+function scopeLabel (key) {
+  return DATA_SCOPES.find(d => d.key === key)?.label ?? key
+}
+
 router.use(requirePermission('user.manage'))
 
 const dataScope = z.string().refine(isDataScope, { message: '資料範圍不正確' })
@@ -124,6 +142,7 @@ router.post('/', async (req, res) => {
     permissions: serializePermissions(body.permissions)
   })
   invalidateRoleCache()
+  await audit(req, res, { action: 'create', resource: 'role', resourceId: row.id, summary: `${body.titleName}；權限：${permissionLabels(body.permissions)}` })
   created(res, `/api/v1/roles/${row.id}`, await findRole(row.id))
 })
 
@@ -140,6 +159,22 @@ router.patch('/:id', async (req, res) => {
   }
   if (body.titleName !== undefined) await assertNameUnique(body.titleName, roleId)
 
+  // 操作紀錄：角色設定不是個人資料，權限記錄增減的項目
+  /** @type {string[]} */
+  const notes = []
+  if (body.titleName !== undefined && body.titleName !== row.titleName) notes.push(`名稱 ${row.titleName} → ${body.titleName}`)
+  if (body.description !== undefined && (body.description ?? '') !== (row.description ?? '')) notes.push('說明')
+  if (body.dataScope !== undefined && body.dataScope !== row.dataScope) notes.push(`資料範圍 ${scopeLabel(row.dataScope ?? '')} → ${scopeLabel(body.dataScope)}`)
+  if (body.permissions !== undefined) {
+    const prev = parsePermissions(row.permissions)
+    const next = new Set(body.permissions)
+    const added = body.permissions.filter(k => !prev.has(k))
+    const removed = [...prev].filter(k => !next.has(k))
+    if (added.length > 0) notes.push(`新增權限：${permissionLabels(added)}`)
+    if (removed.length > 0) notes.push(`移除權限：${permissionLabels(removed)}`)
+  }
+  const roleName = row.titleName
+
   /** @type {Partial<import('../../../models/types').UserAuthAttrs>} */
   const changes = {}
   if (body.titleName !== undefined) changes.titleName = body.titleName
@@ -148,6 +183,7 @@ router.patch('/:id', async (req, res) => {
   if (body.permissions !== undefined) changes.permissions = serializePermissions(body.permissions)
   await row.update(changes)
   invalidateRoleCache()
+  await audit(req, res, { action: 'update', resource: 'role', resourceId: roleId, summary: `${roleName}；${notes.length === 0 ? '未變更內容' : notes.join('；')}` })
   ok(res, await findRole(roleId))
 })
 
@@ -162,6 +198,7 @@ router.delete('/:id', async (req, res) => {
   if (used > 0) throw conflict(`仍有 ${used} 個帳號使用此角色，請先改派其他角色`)
   await row.destroy()
   invalidateRoleCache()
+  await audit(req, res, { action: 'delete', resource: 'role', resourceId: roleId, summary: row.titleName })
   noContent(res)
 })
 

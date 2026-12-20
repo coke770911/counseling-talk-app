@@ -141,7 +141,7 @@ async function onExport () {
   if (exporting.value || rows.value.length === 0) return
   exporting.value = true
   try {
-    await exportXlsx(rows.value, props.columns.map(c => ({ title: c.title, key: c.key })), props.fileName)
+    await exportXlsx(rows.value, props.columns.map(c => ({ title: c.title, key: c.key })), props.fileName, { resource: 'report' })
   } catch {
     message.error('下載失敗，請稍後再試。')
   } finally {
