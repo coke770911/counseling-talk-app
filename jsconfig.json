@@ -12,6 +12,6 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["app.js", "bin/**/*.js", "lib/**/*.js", "routes/**/*.js", "services/**/*.js", "scripts/**/*.js", "models/types.js"],
+  "include": ["app.js", "ecosystem.config.js", "bin/**/*.js", "lib/**/*.js", "routes/**/*.js", "services/**/*.js", "scripts/**/*.js", "models/types.js"],
   "exclude": ["node_modules", "public", "frontend"]
 }

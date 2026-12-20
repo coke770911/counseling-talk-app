@@ -13,10 +13,26 @@ const { notFound } = require('./lib/errors')
 // 啟動時檢查 JWT_SECRET，設定錯誤就不要啟動
 getSecret()
 
+/**
+ * TRUST_PROXY → Express 的 trust proxy 設定
+ * - 未設定：1（前面一層反向代理）
+ * - 數字：代理層數；0 表示沒有代理
+ * - 其他：代理的 IP／網段，逗號分隔（例如只信任反向代理伺服器的位址）
+ * @param {string | undefined} raw
+ * @returns {number | string}
+ */
+function trustProxySetting (raw) {
+  const v = (raw ?? '').trim()
+  if (v === '') return 1
+  if (/^\d+$/.test(v)) return Number(v)
+  return v
+}
+
 const app = express()
 
-// 在 IIS 反向代理之後，信任第一層代理（取得正確的協定與來源 IP）
-app.set('trust proxy', 1)
+// 在反向代理之後：信任代理送來的 X-Forwarded-For／X-Forwarded-Proto，才能取得使用者真正的 IP
+// （登入次數限制、操作紀錄都依 IP）。TRUST_PROXY 可設代理層數（預設 1）或代理的 IP（逗號分隔）
+app.set('trust proxy', trustProxySetting(process.env.TRUST_PROXY))
 app.disable('x-powered-by')
 
 if (process.env.NODE_ENV !== 'test') app.use(logger(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'))

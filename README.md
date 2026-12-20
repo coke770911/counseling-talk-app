@@ -1,6 +1,6 @@
 # 諮商管理系統（counseling-talk-app）
 
-目前版本：1.2.1
+目前版本：1.2.2
 
 ## 技術架構
 
@@ -14,13 +14,14 @@
 | 型別 | JSDoc + `// @ts-check`，外部輸入用 zod 驗證，`npm run typecheck` 檢查 |
 | 測試 | `node:test`：記憶體 SQLite（`npm test`）或 SQL Server 測試庫（`npm run test:mssql`） |
 
-正式機以 IIS 反向代理到 `http://localhost:8050`（見 `web.config`）。
+正式機以反向代理伺服器處理 HTTPS，再轉到 Node 的 8050（`web.config` 是舊的 IIS 反向代理設定）。
 
 ## 目錄結構
 
 ```
 app.js                 Express 設定：/api/v1、提供 Vue 前端（public/）、舊網址轉址、錯誤處理
 bin/www                啟動 HTTP 伺服器與通知定時工作
+ecosystem.config.js    pm2 啟動設定（正式機）
 lib/
   auth/tokens.js       JWT 簽發驗證、refresh token 輪替與撤銷
   auth/middleware.js   requireApiAuth / requirePermission / CSRF 檢查
@@ -97,9 +98,11 @@ npm test
 ```
 
 
-### 正式機更新
+### 正式機部署（pm2）
 
-正式機以 pm2 執行、IIS 反向代理到 8050。`public/` 不進版控，每次更新都要在正式機重新建置：
+正式機以 pm2 執行，反向代理伺服器（處理 HTTPS）轉到 8050。pm2 的設定在 `ecosystem.config.js`：程式名稱 `counseling-talk-app`、固定只跑一個執行個體（驗證碼與定時工作都在程式內，不可開 cluster）、異常結束自動重啟、`NODE_ENV=production`。其餘設定（埠號、資料庫、金鑰）仍由 `.env` 決定。
+
+`public/` 不進版控，每次更新都要在正式機重新建置。在專案目錄依序執行：
 
 ```powershell
 git pull
@@ -117,13 +120,27 @@ npm run build
 npm run db:migrate -- --env production
 ```
 
+**第一次**改用這個設定檔啟動（舊的程式若用別的名稱跑在 pm2 上，先用 `pm2 list` 查名稱、`pm2 delete <舊名稱>` 移除）：
+
 ```powershell
-pm2 restart <pm2 中的程式名稱>
+pm2 start ecosystem.config.js
 ```
 
-- 正式機需要 Node.js 24 以上；程式名稱用 `pm2 list` 查。
+```powershell
+pm2 save
+```
+
+**之後每次更新**：
+
+```powershell
+pm2 restart ecosystem.config.js --update-env
+```
+
+- 正式機需要 Node.js 24 以上。
 - 更新前比對 `.env.example`，`.env` 缺的參數鍵要補上。
 - 有新的 migration 時要先執行；已執行過的不會重複執行。
+- 查看狀態與日誌：`pm2 list`、`pm2 logs counseling-talk-app`。
+- 反向代理要轉送 `X-Forwarded-For`、`X-Forwarded-Proto` 標頭（Nginx Proxy Manager 預設會送），程式才拿得到使用者真正的 IP。上線後到「操作紀錄」看 IP 欄：若每筆都是代理伺服器的位址，代表標頭沒送到或 `TRUST_PROXY` 要調整。
 
 ### SQL Server 測試庫
 
@@ -145,7 +162,7 @@ pm2 restart <pm2 中的程式名稱>
 | 名稱 | 必填 | 說明 |
 |---|---|---|
 | `NODE_ENV` | | `development` / `production`；production 不印 SQL、登入 cookie 預設只走 HTTPS |
-| `PORT` | | 服務埠號，IIS 目前代理到 8050 |
+| `PORT` | | 服務埠號，反向代理目前轉到 8050 |
 | `DB_HOST` | ✔ | 資料庫主機 |
 | `DB_PORT` | | 連接埠，預設 1433 |
 | `DB_NAME` | ✔ | 資料庫名稱 |
@@ -163,6 +180,7 @@ pm2 restart <pm2 中的程式名稱>
 | `AUTH_API_TIMEOUT_MS` | | 驗證 API 逾時，預設 8000 |
 | `JWT_SECRET` | ✔ | JWT 簽章金鑰，至少 32 字元，未設定時不會啟動 |
 | `COOKIE_SECURE` | | 登入 cookie 只走 HTTPS；未設定時 production 為 true。正式站若只有 HTTP 要設 `false` |
+| `TRUST_PROXY` | | 反向代理層數（預設 `1`）或代理伺服器的 IP（逗號分隔）；用來取得使用者真正的 IP。建議設成代理的 IP，並用防火牆限制 8050 只讓代理連線 |
 
 ## 登入與權杖
 
@@ -305,6 +323,7 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261220 新增 pm2 啟動設定（`ecosystem.config.js`）；反向代理改由 `TRUST_PROXY` 設定層數或代理 IP
 - 20261220 新增操作紀錄（登入登出、資料異動、系統設定、查看個案資料與匯出；保留 3 年）
 - 20261220 修正報表：查詢結束日當天的紀錄會算進去、學群系所「人數」改為不重複學生；開啟基本資料時自動依教務處資料更新系所、年級、班級、聯絡方式、緊急聯絡人
 - 20261220 行事曆可匯出目前顯示區間的事件（Excel）；諮商紀錄可依燈號（危機評估）篩選；使用者管理預設不顯示停用帳號
