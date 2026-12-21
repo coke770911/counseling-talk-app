@@ -89,6 +89,15 @@ function canModify (p, ev) {
 const includeAssign = [{ association: 'refcaseAssign', attributes: ['username', 'color', 'textColor'] }]
 
 /**
+ * 舊資料以 0 表示「沒有」：轉成 null，避免前端拿 0 去查個案／空間
+ * @param {number | null | undefined} v
+ * @returns {number | null}
+ */
+function idOrNull (v) {
+  return typeof v === 'number' && v > 0 ? v : null
+}
+
+/**
  * @param {CalendarAttrs & { refcaseAssign?: Pick<UserDataAttrs, 'username' | 'color' | 'textColor'> | null }} ev
  * @param {Principal} p
  * @returns {EventDto}
@@ -101,10 +110,10 @@ function toDto (ev, p) {
     start: ev.start,
     end: ev.end,
     allDay: Boolean(ev.allDay),
-    resourceId: ev.roomId,
+    resourceId: idOrNull(ev.roomId),
     color: ev.refcaseAssign?.color ?? null,
     textColor: ev.refcaseAssign?.textColor ?? null,
-    caserecordId: ev.caserecordId,
+    caserecordId: idOrNull(ev.caserecordId),
     caseAssign: ev.caseAssign,
     creator: ev.creator,
     editable: canModify(p, ev)

@@ -111,3 +111,18 @@ test('GET 單筆與 DELETE：204，刪除後 404', async () => {
   assert.equal((await intern.get(`/api/v1/events/${id}`)).status, 404)
   assert.equal((await intern.del(`/api/v1/events/${id}`)).status, 404)
 })
+
+test('舊資料以 0 表示沒有個案／空間：回傳 null；錯誤的 id 回中文訊息', async () => {
+  const ev = await t.db.Calendar.create({
+    title: '舊事件', content: '', start: new Date('2026-12-24T10:00:00+08:00'), end: null, allDay: false,
+    caserecordId: 0, caseAssign: null, roomId: 0, creator: 'mgr'
+  })
+  const c = await t.login('mgr')
+  const r = await c.get(`/api/v1/events/${ev.id}`)
+  assert.equal(r.status, 200)
+  assert.equal(r.body.data.caserecordId, null)
+  assert.equal(r.body.data.resourceId, null)
+  const bad = await c.get('/api/v1/cases/0')
+  assert.equal(bad.status, 422)
+  assert.equal(bad.body.errors.id ?? bad.body.errors._, '編號格式錯誤')
+})
