@@ -1,6 +1,9 @@
 // sequelize-cli 設定：資料庫連線改從 .env 讀取（lib/dbConfig.js）
 const path = require('node:path')
 
+// 先載入 .env，才能依 NODE_ENV 選到正確的資料庫（production：正式庫；development：測試庫）
+require('dotenv').config({ quiet: true })
+
 module.exports = {
   config: path.resolve(__dirname, 'lib', 'dbConfig.js'),
   'models-path': path.resolve(__dirname, 'models'),

@@ -9,6 +9,8 @@
   --c-ink-muted: #8A958F;
   --c-line: #E5E1D8;
   --radius-card: 14px;
+  /* 環境提醒列高度：正式環境沒有提醒列 */
+  --env-banner-h: 0px;
   --shadow-card: 0 1px 2px rgba(47, 58, 54, 0.04), 0 4px 16px rgba(47, 58, 54, 0.04);
 }
 
@@ -18,6 +20,13 @@ html, body, #app {
   height: 100%;
   margin: 0;
 }
+
+/* 非正式環境：頁面與上方的提示訊息往下讓出提醒列 */
+:root[data-environment] { --env-banner-h: 36px; }
+#app { padding-top: var(--env-banner-h); }
+:root[data-environment] .n-message-container--top,
+:root[data-environment] .n-notification-container--top-right { margin-top: var(--env-banner-h); }
+@media print { :root[data-environment] { --env-banner-h: 0px; } }
 
 body {
   background: var(--c-cream);

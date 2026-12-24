@@ -169,7 +169,7 @@ const pageTitle = computed(() => /** @type {string | undefined} */ (route.meta.t
 </template>
 
 <style scoped>
-.shell { height: 100vh; }
+.shell { height: calc(100vh - var(--env-banner-h)); }
 .sider { z-index: 2; }
 .brand {
   display: flex; align-items: center; gap: 10px;
@@ -194,7 +194,7 @@ const pageTitle = computed(() => /** @type {string | undefined} */ (route.meta.t
 .user-text .name { font-size: 14px; color: var(--c-ink); }
 .user-text .role { font-size: 12px; color: var(--c-ink-muted); }
 .content { background: transparent; }
-.content-inner { min-height: calc(100vh - 64px - 64px); }
+.content-inner { min-height: calc(100vh - var(--env-banner-h) - 64px - 64px); }
 @media (max-width: 768px) {
   .app-header { padding: 0 14px; }
   .user-text { display: none; }

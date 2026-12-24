@@ -9,6 +9,7 @@ const { requireXhrForUnsafe } = require('./lib/auth/middleware')
 const { getSecret } = require('./lib/auth/tokens')
 const { errorHandler } = require('./lib/errorHandler')
 const { notFound } = require('./lib/errors')
+const { environmentKind, markEnvironment } = require('./lib/environment')
 
 // 啟動時檢查 JWT_SECRET，設定錯誤就不要啟動
 getSecret()
@@ -62,6 +63,8 @@ app.get(Object.keys(LEGACY), (req, res) => { res.redirect(301, LEGACY[req.path])
 // Vue 前端（由 frontend/ 編譯到 public/：npm run build）
 const distDir = path.join(__dirname, 'public')
 const indexHtml = path.join(distDir, 'index.html')
+/** 非正式環境時，首頁會加上標記讓前端顯示環境提醒 */
+const environment = environmentKind(process.env.NODE_ENV, process.env.DB_NAME)
 // 帶雜湊檔名的資源可長期快取；index.html 每次都要重新確認
 app.use('/assets', express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y' }))
 // 找不到的資源檔回 404，不要落到前端路由
@@ -75,7 +78,14 @@ app.get(/^(?!\/api\/).*/, (req, res, next) => {
     return
   }
   res.set('Cache-Control', 'no-cache')
-  res.sendFile(indexHtml, (err) => { if (err) next(err) })
+  if (environment === 'production') {
+    res.sendFile(indexHtml, (err) => { if (err) next(err) })
+    return
+  }
+  fs.readFile(indexHtml, 'utf8', (err, html) => {
+    if (err) { next(err); return }
+    res.type('html').send(markEnvironment(html, environment))
+  })
 })
 
 app.use((req, res, next) => { next(notFound()) })

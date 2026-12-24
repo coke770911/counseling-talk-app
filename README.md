@@ -1,6 +1,6 @@
 # 諮商管理系統（counseling-talk-app）
 
-目前版本：1.2.4
+目前版本：1.2.5
 
 ## 技術架構
 
@@ -35,6 +35,7 @@ lib/
   errors.js            ApiError 與常用錯誤
   errorHandler.js      錯誤轉成 problem+json
   validate.js          zod 驗證與共用欄位
+  environment.js       判斷正式／測試／開發環境（畫面上方的環境提醒）
   respond.js           統一成功回應 { data, meta }
   roles.js             預設角色代碼、系統帳號 id
   password.js          本機密碼雜湊
@@ -142,6 +143,16 @@ pm2 restart ecosystem.config.js --update-env
 - 查看狀態與日誌：`pm2 list`、`pm2 logs counseling-talk-app`。
 - 反向代理要轉送 `X-Forwarded-For`、`X-Forwarded-Proto` 標頭（Nginx Proxy Manager 預設會送），程式才拿得到使用者真正的 IP。上線後到「操作紀錄」看 IP 欄：若每筆都是代理伺服器的位址，代表標頭沒送到或 `TRUST_PROXY` 要調整。
 
+### 環境提醒
+
+非正式環境時，每個頁面（含登入頁）最上方會固定顯示提醒列，瀏覽器分頁標題也會加上前綴：
+
+| 條件 | 提醒 |
+|---|---|
+| `NODE_ENV=development`（一律連測試庫） | 黃色「測試環境」 |
+| `NODE_ENV=production`，但 `DB_NAME` 含 `test` | 黃色「測試環境」 |
+| `NODE_ENV=production`，連正式庫 | 不顯示（正式機） |
+
 ### SQL Server 測試庫
 
 預設的 `npm test` 用記憶體 SQLite，速度快但測不到 SQL Server 專屬的行為（預存程序、篩選式唯一索引、交易鎖定）。要在 SQL Server 上跑同一套測試：
@@ -151,9 +162,9 @@ pm2 restart ecosystem.config.js --update-env
    ```powershell
    npm run test:db:setup
    ```
-3. 執行測試（每個測試檔開始時會清空測試庫全部資料表）：
+3. 執行測試（**會清空測試庫全部資料表**，必須加 `--wipe` 才會執行）：
    ```powershell
-   npm run test:mssql
+   npm run test:mssql -- --wipe
    ```
 
 安全機制：測試庫名稱必須含 `test` 且不可等於 `DB_NAME`，清空前也會再檢查一次連線中的資料庫名稱。
@@ -161,18 +172,18 @@ pm2 restart ecosystem.config.js --update-env
 
 | 名稱 | 必填 | 說明 |
 |---|---|---|
-| `NODE_ENV` | | `development` / `production`；production 不印 SQL、登入 cookie 預設只走 HTTPS |
+| `NODE_ENV` | | `production`：連正式庫（`DB_*`）、不印 SQL、登入 cookie 預設只走 HTTPS；`development`：連測試庫（`TEST_DB_*`） |
 | `PORT` | | 服務埠號，反向代理目前轉到 8050 |
-| `DB_HOST` | ✔ | 資料庫主機 |
+| `DB_HOST` | ✔ | 正式資料庫主機 |
 | `DB_PORT` | | 連接埠，預設 1433 |
-| `DB_NAME` | ✔ | 資料庫名稱 |
+| `DB_NAME` | ✔ | 正式資料庫名稱 |
 | `DB_USER` | ✔ | 連線帳號 |
 | `DB_PASSWORD` | ✔ | 連線密碼 |
 | `DB_TIMEZONE` | | 時區，預設 `+08:00` |
 | `DB_ENCRYPT` | | 是否加密連線，預設 false |
 | `DB_TRUST_SERVER_CERTIFICATE` | | 加密連線且為自簽憑證時設 true |
 | `DB_LOGGING` | | 是否印出 SQL；未設定時 development 印、production 不印 |
-| `TEST_DB_NAME` | | SQL Server 測試庫名稱（預設 `Counseling_test`）；須含 test 且不可等於 `DB_NAME` |
+| `TEST_DB_NAME` | 開發時 ✔ | 測試資料庫名稱，開發模式與 `test:mssql` 使用；須含 test 且不可等於 `DB_NAME` |
 | `TEST_DB_HOST`、`TEST_DB_PORT`、`TEST_DB_USER`、`TEST_DB_PASSWORD` | | 測試庫連線；留空沿用 `DB_*` |
 | `SEQUELIZE_CONFIG` | | 測試用：改用指定的 JSON 設定檔 |
 | `AUTH_API_URL` | ✔ | 校內驗證 API 網址 |
@@ -323,6 +334,7 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261225 非正式環境時，每頁最上方固定顯示「測試環境」提醒；資料庫改由 `NODE_ENV` 自動選用（production 連 `DB_*`、development 連 `TEST_DB_*`），開發時不會連到正式資料；`.env` 重新分組；`npm run test:mssql` 須加 `-- --wipe` 才會執行
 - 20261222 頁尾版權改為「亞東科技大學 諮商中心」，年份取自建置日期（不需手動更新），不再顯示完整建置時間
 - 20261221 修正行事曆開啟舊事件時出現「Too small: expected number to be >0」（舊資料以 0 表示無個案／空間，API 改回傳 null）；驗證錯誤訊息一律為繁體中文
 - 20261220 新增 pm2 啟動設定（`ecosystem.config.js`）；反向代理改由 `TRUST_PROXY` 設定層數或代理 IP

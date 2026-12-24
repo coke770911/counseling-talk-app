@@ -2,6 +2,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { auth, loadCurrentUser, can } from './auth.js'
 import { onUnauthorized } from './api/client.js'
+import { titlePrefix } from './environment.js'
 
 /**
  * meta.public：不需登入；meta.perm：需要的權限；meta.title：頁面標題
@@ -57,7 +58,7 @@ router.beforeEach(async (to) => {
 
 router.afterEach((to) => {
   const title = /** @type {string | undefined} */ (to.meta.title)
-  document.title = title ? `${title}｜諮商系統` : '諮商系統'
+  document.title = titlePrefix + (title ? `${title}｜諮商系統` : '諮商系統')
 })
 
 // 任何 API 回 401（登入逾時）→ 導回登入頁並記住原頁面
