@@ -10,6 +10,7 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
+      CloseRecord.belongsTo(models.CaseRecord, { as: 'refCase' , foreignKey: 'caseId' })
       CloseRecord.belongsTo(models.UserData, { as: 'refkeyinUser' , targetKey: 'account' , foreignKey: 'keyinUser' })
     }
   }
@@ -18,10 +19,10 @@ module.exports = (sequelize, DataTypes) => {
     closeReason: DataTypes.INTEGER,
     keyinUser: DataTypes.STRING,
     refTheme: DataTypes.STRING,
-    evaluationAnalysis: DataTypes.STRING,
-    targetAchievement: DataTypes.STRING,
-    processed: DataTypes.STRING,
-    futureAdvice: DataTypes.STRING
+    evaluationAnalysis: DataTypes.STRING(4000),
+    targetAchievement: DataTypes.STRING(4000),
+    processed: DataTypes.STRING(4000),
+    futureAdvice: DataTypes.STRING(4000)
   }, {
     paranoid: true,
     sequelize,

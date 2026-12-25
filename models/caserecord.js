@@ -10,8 +10,6 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-      //CaseRecord.hasOne(models.UserData,{ as: 'aaa', sourceKey: 'caseCreator', foreignKey: 'account' });
-
       CaseRecord.belongsTo(models.Member, { as: 'refMember' , targetKey: 'uid' , foreignKey: 'memberUid' })
       CaseRecord.belongsTo(models.UserData, { as: 'refcaseCreator' , targetKey: 'account' , foreignKey: 'caseCreator' })
       CaseRecord.belongsTo(models.UserData, { as: 'refcaseManage' , targetKey: 'account' , foreignKey: 'caseManage' })
@@ -19,6 +17,7 @@ module.exports = (sequelize, DataTypes) => {
       CaseRecord.belongsTo(models.RefIdentity, { as: 'refIdentity' , foreignKey: 'memberIdentity' })
       CaseRecord.belongsTo(models.RefSource, { as: 'refSource' , foreignKey: 'memberSource' })
       CaseRecord.hasMany(models.TalkRecord,{ as: 'hasTalkRecord' , foreignKey: 'caseId' });
+      CaseRecord.hasOne(models.CloseRecord, { as: 'refClosure' , foreignKey: 'caseId' })
     }
   }
   
@@ -43,7 +42,9 @@ module.exports = (sequelize, DataTypes) => {
     isAssign: {
       type: DataTypes.VIRTUAL,
       get () {
-        return this.getDataValue('caseAssign') === null ? '未指派心理師' : '已指派心理師'
+        // 舊資料以空字串表示未指派
+        const v = this.getDataValue('caseAssign')
+        return v === null || v === undefined || v === '' ? '未指派心理師' : '已指派心理師'
       }
     },
     isClose: DataTypes.BOOLEAN,

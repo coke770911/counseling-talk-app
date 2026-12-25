@@ -2,6 +2,7 @@
 const {
   Model
 } = require('sequelize');
+const { toTaipeiDate, parseBirthday, fullAge } = require('../lib/birthday');
 module.exports = (sequelize, DataTypes) => {
   class Member extends Model {
     /**
@@ -15,19 +16,22 @@ module.exports = (sequelize, DataTypes) => {
     }
   }
   Member.init({
-    uid: DataTypes.STRING,
+    uid: { type: DataTypes.STRING, allowNull: false },
     cardId: DataTypes.STRING,
     name: DataTypes.STRING,
     birthday: {
       type: DataTypes.DATE,
       get () {
-        return this.getDataValue('birthday') === undefined ? '' : (new Date(this.getDataValue('birthday')).toISOString()).slice(0, 10)
+        // 未填回 null；其餘以台灣時區輸出 YYYY-MM-DD
+        const d = parseBirthday(this.getDataValue('birthday'))
+        return d === null ? null : toTaipeiDate(d)
       }
     },
     age: {
       type: DataTypes.VIRTUAL,
       get () {
-        return (new Date()).getYear() - (new Date(this.getDataValue('birthday'))).getYear()
+        const d = parseBirthday(this.getDataValue('birthday'))
+        return d === null ? null : fullAge(d)
       }
     },
     sex: DataTypes.STRING,

@@ -22,6 +22,22 @@ const stats = (rows) => [
   { label: '個案數', value: distinct(rows, 'caseId') },
   { label: '資料列', value: rows.length }
 ]
+
+/** @type {import('./stats.js').ChartConfig} */
+const chart = {
+  dimensions: [
+    { label: '個案來源', key: 'caseSource' },
+    { label: '個案身份', key: 'caseType' },
+    { label: '系所', key: 'dept_name' },
+    { label: '學院', key: 'coll_name' },
+    { label: '部別', key: 'dept_type_name' },
+    { label: '性別', key: 'caseSex' },
+    { label: '指派心理師', key: 'caseProcessUser' }
+  ],
+  measures: [
+    { label: '個案數', unit: '案', value: (rows) => distinct(rows, 'caseId') }
+  ]
+}
 </script>
 
 <template>
@@ -31,6 +47,7 @@ const stats = (rows) => [
     endpoint="/reports/cases"
     :columns="columns"
     :stats="stats"
+    :chart="chart"
     file-name="個管開案原始資料.xlsx"
   />
 </template>

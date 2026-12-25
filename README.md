@@ -1,6 +1,6 @@
 # 諮商管理系統（counseling-talk-app）
 
-目前版本：1.2.5
+目前版本：1.2.6
 
 ## 技術架構
 
@@ -31,10 +31,11 @@ lib/
   rateLimit.js         每 IP 次數限制
   notify.js            發送站內通知
   audit.js             寫入操作紀錄（只記欄位名稱，不存資料內容）
-  jobs/notifications.js 晤談紀錄待填檢查、清除 90 天前通知與 3 年前操作紀錄（每小時）
+  jobs/notifications.js 晤談紀錄待填檢查、每日早上的今日晤談通知、清除 90 天前通知與 3 年前操作紀錄（每小時）
   errors.js            ApiError 與常用錯誤
   errorHandler.js      錯誤轉成 problem+json
   validate.js          zod 驗證與共用欄位
+  birthday.js          生日與年齡換算（台灣時區）
   environment.js       判斷正式／測試／開發環境（畫面上方的環境提醒）
   respond.js           統一成功回應 { data, meta }
   roles.js             預設角色代碼、系統帳號 id
@@ -231,7 +232,7 @@ pm2 restart ecosystem.config.js --update-env
 |---|---|---|
 | 認證 | `GET /auth/captcha`、`POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | captcha/login/logout 不需登入 |
 | 個人設定 | `GET/PATCH /me/preferences`、`PUT /me/password` | 本人 |
-| 站內通知 | `GET /me/notifications?unreadOnly=&page=&pageSize=`、`GET /me/notifications/unread-count`、`POST /me/notifications/:id/read`、`POST /me/notifications/read-all` | 本人 |
+| 站內通知 | `GET /me/notifications?unreadOnly=&page=&pageSize=`、`GET /me/notifications/unread-count`、`POST /me/notifications/:id/read`、`POST /me/notifications/read-all`、`DELETE /me/notifications/:id`（未讀回 409）、`DELETE /me/notifications/read`（清除全部已讀） | 本人 |
 | 參考資料 | `GET /lookups/levels`、`processes`、`identities`、`sources`、`close-items`、`themes?parentId=`、`staff` | 登入者（快取 5 分鐘） |
 | 空間 | `GET /rooms[?includeDisabled=true]`、`GET /rooms/:id`、`POST /rooms`、`PATCH/DELETE /rooms/:id` | 讀取：登入者；寫入與 includeDisabled：管理者 |
 | 行事曆 | `GET /events?start=&end=`、`GET /events/:id`、`POST /events`（`weekrepeat` 0～52）、`PATCH/DELETE /events/:id` | 改刪：管理者、個管員、建立者、被指派心理師 |
@@ -258,14 +259,21 @@ pm2 restart ecosystem.config.js --update-env
 | 新增／修改／刪除 | 個案、結案紀錄、晤談紀錄、基本資料、行事曆事件、使用者、角色、空間 |
 | 查看 | 開啟基本資料、晤談紀錄、結案紀錄 |
 | 查詢 | 統計報表（區間與筆數） |
-| 匯出 | 報表、行事曆、權限清單的 Excel（由前端回報） |
+| 匯出 | 報表、行事曆、權限清單的 Excel，以及報表圖表的 PNG／SVG（由前端回報） |
 
 - 修改只記**欄位名稱**（例如「修改：晤談內容、危機評估」），不存資料內容，避免操作紀錄變成第二份敏感資料；角色記錄權限的增減項目。
 - 每筆記錄帳號、姓名、IP、瀏覽器。寫入失敗只記到主控台，不影響原本的操作。
 
+## 統計圖表
+
+「統計資料」的四個報表查詢後，會在表格上方顯示 D3.js 橫條圖，可切換分類（系所、學院、年級、主題、危機評估等）與計算方式（人次／人數等）。最多顯示 20 項，其餘合併成一項。圖表可匯出 PNG（1920 px 寬）或 SVG，檔名含分類與查詢期間。
+
+- `frontend/src/utils/barChart.js`：繪圖與匯出
+- `frontend/src/views/reports/ReportChart.vue`：圖表元件；各報表的分類與計算方式設定在各自頁面的 `chart`
+
 ## 站內通知
 
-右上角鈴鐺每 60 秒更新未讀數，通知保留 90 天。操作者本人不會收到自己造成的通知。
+右上角鈴鐺每 60 秒更新未讀數，通知保留 90 天。操作者本人不會收到自己造成的通知。已讀的通知可以單筆清除，或在通知頁按「清除已讀」一次清除；未讀的不會被清除。清除只標記 `clearedAt` 不再顯示，資料仍留到 90 天期滿，避免同一事件重複通知。
 
 | 種類 | 何時發送 | 收件者 |
 |---|---|---|
@@ -273,6 +281,7 @@ pm2 restart ecosystem.config.js --update-env
 | 新增排程 | 替別人新增行事曆事件（每週重複只發一則） | 被指派的心理師 |
 | 排程異動／取消 | 事件時間或空間變更、事件刪除 | 被指派的心理師與建立者 |
 | 個案結案 | 建立結案紀錄 | 個管員與心理師 |
+| 今日晤談 | 每天早上 7 點，列出當天排定晤談的個案與時間，每人彙整成一則；當天沒有晤談就不發。7 點時程式沒在執行，中午前啟動會補發，只列還沒結束的晤談 | 被指派的心理師 |
 | 紀錄待填 | 晤談已結束、事件未連結紀錄且心理師當天沒有該個案紀錄（每小時檢查最近 7 天，每個事件只通知一次） | 被指派的心理師 |
 
 從行事曆事件填寫晤談紀錄時會帶 `calendarId`，紀錄建立後該事件的 `talkId` 會指向紀錄（`0` 表示尚未連結）。
@@ -320,6 +329,7 @@ pm2 restart ecosystem.config.js --update-env
 | `20261219000003-add-unique-indexes.js` | 唯一索引（防重複建立）。**執行前請先用檔案內的檢查 SQL 確認既有資料沒有重複** |
 | `20261219000004-create-notification.js` | `Notifications` 資料表（站內通知） |
 | `20261220000003-create-audit-log.js` | `AuditLogs` 資料表（操作紀錄），並把 `audit.view` 權限加給角色 1 |
+| `20261226000001-add-notification-cleared-at.js` | 站內通知新增 `clearedAt`（清除已讀通知的時間） |
 | `20261220000002-fix-report-procs.js` | 修正三支報表預存程序：結束日整天都算、學群系所「人數」改為不重複學生、排除已刪除的個案／晤談紀錄（修改內容見 `lib/reportProcs.js`，執行時讀出現有定義局部取代，不把連結伺服器位址放進版控） |
 | `20261220000001-add-role-permissions.js` | `UserAuths` 加上 `description`、`dataScope`、`permissions`（角色管理），並設定既有四個角色 |
 
@@ -334,6 +344,7 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261226 新增每日早上的今日晤談通知；已讀通知可單則或全部清除（需執行 migration `20261226000001`）；四個統計報表加上 D3.js 圖表，可匯出 PNG／SVG；補齊 Model 與資料庫的欄位定義
 - 20261225 非正式環境時，每頁最上方固定顯示「測試環境」提醒；資料庫改由 `NODE_ENV` 自動選用（production 連 `DB_*`、development 連 `TEST_DB_*`），開發時不會連到正式資料；`.env` 重新分組；`npm run test:mssql` 須加 `-- --wipe` 才會執行
 - 20261222 頁尾版權改為「亞東科技大學 諮商中心」，年份取自建置日期（不需手動更新），不再顯示完整建置時間
 - 20261221 修正行事曆開啟舊事件時出現「Too small: expected number to be >0」（舊資料以 0 表示無個案／空間，API 改回傳 null）；驗證錯誤訊息一律為繁體中文

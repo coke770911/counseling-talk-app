@@ -14,11 +14,11 @@ module.exports = (sequelize, DataTypes) => {
     }
   }
   UserData.init({
-    account: DataTypes.STRING,
-    password: DataTypes.STRING,
-    username: DataTypes.STRING,
-    color: DataTypes.STRING,
-    textColor: DataTypes.STRING,
+    account: DataTypes.STRING(20),
+    password: DataTypes.STRING(50),
+    username: DataTypes.STRING(20),
+    color: DataTypes.STRING(20),
+    textColor: DataTypes.STRING(20),
     userauthId: DataTypes.INTEGER,
     tokenVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     isDisabled: DataTypes.BOOLEAN,

@@ -18,7 +18,9 @@ module.exports = (sequelize, DataTypes) => {
     body: { type: DataTypes.STRING(500), allowNull: true },
     link: { type: DataTypes.STRING(200), allowNull: true },
     dedupeKey: { type: DataTypes.STRING(120), allowNull: true },
-    readAt: { type: DataTypes.DATE, allowNull: true }
+    readAt: { type: DataTypes.DATE, allowNull: true },
+    // 使用者清除的時間；清除後不再顯示，但保留資料以防重複通知
+    clearedAt: { type: DataTypes.DATE, allowNull: true }
   }, {
     sequelize,
     modelName: 'Notification',

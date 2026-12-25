@@ -79,45 +79,6 @@ const INCLUDE_PEOPLE = [
 ]
 
 /**
- * 以台灣時區取得 YYYY-MM-DD
- * @param {Date} d
- * @returns {string}
- */
-function toTaipeiDate (d) {
-  return d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
-}
-
-/**
- * 依生日計算足歲（以台灣時區的日期比較）
- * @param {Date} birthday
- * @param {Date} [now]
- * @returns {number}
- */
-function fullAge (birthday, now = new Date()) {
-  const [by, bm, bd] = toTaipeiDate(birthday).split('-').map(Number)
-  const [ny, nm, nd] = toTaipeiDate(now).split('-').map(Number)
-  return ny - by - (nm < bm || (nm === bm && nd < bd) ? 1 : 0)
-}
-
-/**
- * Member 轉成回傳用物件。
- * model 的 birthday getter 在 null 時會變成 1970-01-01、且用 UTC 取日期（+08:00 會少一天），
- * 這裡改用原始值處理：null → null，其餘以台灣時區輸出 YYYY-MM-DD，並重算年齡。
- * @param {import('sequelize').Model & import('../../../models/types').MemberAttrs} member
- */
-function serializeMember (member) {
-  /** @type {Record<string, unknown>} */
-  const json = member.toJSON()
-  /** @type {unknown} */
-  const raw = member.getDataValue('birthday')
-  const birthday = raw === null || raw === undefined ? null : new Date(/** @type {string | Date} */ (raw))
-  const valid = birthday !== null && !Number.isNaN(birthday.getTime())
-  json.birthday = valid ? toTaipeiDate(birthday) : null
-  json.age = valid ? fullAge(birthday) : null
-  return json
-}
-
-/**
  * 去掉 LIKE 萬用字元，避免使用者輸入影響比對
  * @param {string} s
  * @returns {string}
@@ -149,7 +110,7 @@ router.get('/', async (req, res) => {
     distinct: true,
     ...options
   })
-  ok(res, rows.map(serializeMember), meta(count))
+  ok(res, rows.map(r => r.toJSON()), meta(count))
 })
 
 router.get('/:uid', async (req, res) => {
@@ -157,7 +118,7 @@ router.get('/:uid', async (req, res) => {
   const member = await findByUid(uid)
   if (member === null) throw notFound()
   await audit(req, res, { action: 'view', resource: 'member', resourceId: uid })
-  ok(res, serializeMember(member))
+  ok(res, member)
 })
 
 /**
@@ -251,7 +212,7 @@ router.post('/:uid/sync-school-profile', async (req, res) => {
 
   const fresh = await findByUid(uid)
   if (fresh === null) throw notFound()
-  ok(res, { member: serializeMember(fresh), synced, changed })
+  ok(res, { member: fresh, synced, changed })
 })
 
 router.post('/', async (req, res) => {
@@ -263,7 +224,7 @@ router.post('/', async (req, res) => {
   const fresh = await findByUid(member.uid)
   if (fresh === null) throw notFound()
   await audit(req, res, { action: 'create', resource: 'member', resourceId: member.uid })
-  created(res, `/api/v1/members/${encodeURIComponent(member.uid)}`, serializeMember(fresh))
+  created(res, `/api/v1/members/${encodeURIComponent(member.uid)}`, fresh)
 })
 
 router.patch('/:uid', async (req, res) => {
@@ -272,13 +233,13 @@ router.patch('/:uid', async (req, res) => {
   const body = parse(MemberPatch, req.body)
   const member = await db.Member.findOne({ where: { uid } })
   if (member === null) throw notFound()
-  // 生日以 YYYY-MM-DD 比較（serializeMember 已轉成台灣日期）
-  const fields = changedFields(serializeMember(member), body, MEMBER_FIELD_LABELS)
+  // 生日以 YYYY-MM-DD 比較（Member 的 getter 已轉成台灣日期）
+  const fields = changedFields(member.toJSON(), body, MEMBER_FIELD_LABELS)
   await member.update({ ...body, editor: p.account })
   const fresh = await findByUid(uid)
   if (fresh === null) throw notFound()
   await audit(req, res, { action: 'update', resource: 'member', resourceId: uid, summary: changeSummary(fields) })
-  ok(res, serializeMember(fresh))
+  ok(res, fresh)
 })
 
 // 個案基本資料不提供刪除（舊版也未實作；資料敏感且被個案紀錄以學號引用）
@@ -287,4 +248,4 @@ router.delete('/:uid', (req, res) => {
   throw new ApiError(405, '不允許的操作', { detail: '個案基本資料不提供刪除' })
 })
 
-module.exports = Object.assign(router, { serializeMember })
+module.exports = router

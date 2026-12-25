@@ -17,6 +17,20 @@ const stats = (rows) => [
   { label: '請假學生數', value: rows.length },
   { label: '請假次數', value: sum(rows, 'psyCount') }
 ]
+
+/** @type {import('./stats.js').ChartConfig} */
+const chart = {
+  dimensions: [
+    { label: '系所', key: 'dept_name' },
+    { label: '學院', key: 'coll_name' },
+    { label: '部別', key: 'dept_type_name' },
+    { label: '性別', key: 'sex' }
+  ],
+  measures: [
+    { label: '請假次數', unit: '次', value: (rows) => sum(rows, 'psyCount') },
+    { label: '請假學生數', unit: '人', value: (rows) => rows.length }
+  ]
+}
 </script>
 
 <template>
@@ -27,6 +41,7 @@ const stats = (rows) => [
     mode="semester"
     :columns="columns"
     :stats="stats"
+    :chart="chart"
     file-name="心理假資料.xlsx"
   />
 </template>

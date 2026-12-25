@@ -35,7 +35,7 @@
 /**
  * @typedef {{
  *   id: number, userId: number, type: string, title: string, body: string | null, link: string | null,
- *   dedupeKey: string | null, readAt: Date | null, createdAt: Date, updatedAt: Date
+ *   dedupeKey: string | null, readAt: Date | null, clearedAt: Date | null, createdAt: Date, updatedAt: Date
  * }} NotificationAttrs
  */
 
@@ -89,7 +89,7 @@
 
 /**
  * @typedef {Timestamps & {
- *   id: number, uid: string, cardId: string | null, name: string, birthday: Date | string | null, age?: number,
+ *   id: number, uid: string, cardId: string | null, name: string, birthday: Date | string | null, age?: number | null,
  *   sex: string | null, marry: boolean | null, dept: string | null, grade: string | null, class: string | null,
  *   deptfull?: string, mobile: string | null, tel: string | null, email: string | null, isContact: boolean | null,
  *   address: string | null, regaddress: string | null, contactName: string | null, contactRelation: string | null,

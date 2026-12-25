@@ -30,8 +30,8 @@ module.exports = (sequelize, DataTypes) => {
     refProcessesId: DataTypes.INTEGER,
     refLevelId: DataTypes.INTEGER,
     refTheme: DataTypes.STRING,
-    talkContent: DataTypes.STRING,
-    processPlan: DataTypes.STRING,
+    talkContent: DataTypes.STRING(4000),
+    processPlan: DataTypes.STRING(4000),
     createdLocal: {
       type: DataTypes.VIRTUAL,
       get () {

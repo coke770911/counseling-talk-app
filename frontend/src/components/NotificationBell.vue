@@ -2,13 +2,15 @@
 // @ts-check
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { NPopover, NBadge, NButton, NIcon, NSpin, NEmpty, NScrollbar } from 'naive-ui'
-import { Bell, Checks } from '@vicons/tabler'
+import { NPopover, NBadge, NButton, NIcon, NSpin, NEmpty, NScrollbar, useMessage } from 'naive-ui'
+import { Bell, Checks, X } from '@vicons/tabler'
 import {
-  unreadCount, startPolling, stopPolling, fetchNotifications, markRead, markAllRead, TYPE_META, relativeTime
+  unreadCount, startPolling, stopPolling, fetchNotifications, markRead, markAllRead, clearNotification, TYPE_META, relativeTime
 } from '../composables/notifications.js'
+import { errorMessage } from '../api/client.js'
 
 const router = useRouter()
+const message = useMessage()
 const open = ref(false)
 const loading = ref(false)
 /** @type {import('vue').Ref<import('../composables/notifications.js').AppNotification[]>} */
@@ -56,6 +58,22 @@ async function onReadAll () {
   }
 }
 
+/** 正在清除的通知 id，避免重複送出 @type {import('vue').Ref<number | null>} */
+const clearing = ref(null)
+/** @param {import('../composables/notifications.js').AppNotification} n */
+async function onClear (n) {
+  if (clearing.value !== null) return
+  clearing.value = n.id
+  try {
+    await clearNotification(n.id)
+    items.value = (await fetchNotifications({ pageSize: 8 })).items
+  } catch (err) {
+    message.error(errorMessage(err, '無法清除通知'))
+  } finally {
+    clearing.value = null
+  }
+}
+
 function goAll () {
   open.value = false
   void router.push('/notifications')
@@ -82,14 +100,8 @@ function goAll () {
       <n-spin :show="loading">
         <n-scrollbar style="max-height: 420px">
           <n-empty v-if="!loading && items.length === 0" description="目前沒有通知" class="empty" />
-          <button
-            v-for="n in items"
-            :key="n.id"
-            type="button"
-            class="item"
-            :class="{ unread: n.readAt === null }"
-            @click="onClick(n)"
-          >
+          <div v-for="n in items" :key="n.id" class="line">
+          <button type="button" class="item" :class="{ unread: n.readAt === null }" @click="onClick(n)">
             <span class="dot" :style="{ background: TYPE_META[n.type]?.color ?? '#8A958F' }" />
             <span class="text">
               <span class="row">
@@ -100,6 +112,10 @@ function goAll () {
               <span v-if="n.body" class="body">{{ n.body }}</span>
             </span>
           </button>
+          <button v-if="n.readAt !== null" type="button" class="clear" title="清除" :aria-label="`清除通知：${n.title}`" :disabled="clearing !== null" @click="onClear(n)">
+            <n-icon :size="16"><x /></n-icon>
+          </button>
+          </div>
         </n-scrollbar>
       </n-spin>
       <div class="foot">
@@ -113,10 +129,18 @@ function goAll () {
 .panel { width: min(380px, 92vw); }
 .head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; border-bottom: 1px solid var(--c-line); }
 .empty { padding: 36px 0; }
+.line { display: flex; align-items: stretch; border-bottom: 1px solid #F1EEE8; }
+.clear {
+  flex: none; width: 40px; border: 0; background: transparent; cursor: pointer;
+  color: var(--c-ink-muted); display: grid; place-items: center;
+}
+.clear:hover { background: #F6F9F7; color: var(--c-ink); }
+.clear:focus-visible { outline: 2px solid var(--c-sage); outline-offset: -2px; }
+.clear:disabled { cursor: default; opacity: 0.5; }
 .item {
-  display: flex; gap: 12px; width: 100%; text-align: left;
+  display: flex; gap: 12px; flex: 1; min-width: 0; text-align: left;
   padding: 12px 16px; border: 0; background: transparent; cursor: pointer;
-  border-bottom: 1px solid #F1EEE8; font: inherit; color: inherit;
+  font: inherit; color: inherit;
 }
 .item:hover { background: #F6F9F7; }
 .item:focus-visible { outline: 2px solid var(--c-sage); outline-offset: -2px; }

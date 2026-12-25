@@ -3,7 +3,7 @@
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const { setup } = require('./helpers')
-const { checkOverdueTalkRecords, purgeOldNotifications, twDayStart } = require('../lib/jobs/notifications')
+const { checkOverdueTalkRecords, sendTodayTalks, runDaily, purgeOldNotifications, twDayStart } = require('../lib/jobs/notifications')
 
 /** @type {Awaited<ReturnType<typeof setup>>} */
 let t
@@ -142,6 +142,88 @@ test('晤談紀錄待填：已結束、未連結紀錄、當天沒有紀錄 → 
   assert.equal(await checkOverdueTalkRecords(now), 0) // 不重複
   const n = (await inbox('psy')).items.find(x => x.type === 'talk.overdue')
   assert.equal(n.link, `/talks/new?caseId=${caseRow.id}&calendarId=${overdue.id}`)
+})
+
+test('今日晤談：每位心理師彙整一則、依時間排序；不含結案、未連結個案、其他天；一天只發一次', async () => {
+  const db = t.db
+  const mkCase = (memberUid, memberName, extra = {}) => db.CaseRecord.create({
+    memberUid, memberName, memberIdentity: 1, memberSource: 1, caseCreator: 'mgr', caseManage: 'mgr', caseAssign: 'psy', isClose: false, ...extra
+  })
+  const a = await mkCase('S301', '甲生')
+  const b = await mkCase('S302', '乙生')
+  const closed = await mkCase('S303', '結案生', { isClose: true })
+  const mk = (start, caserecordId, caseAssign = 'psy') => db.Calendar.create({
+    title: '晤談', caserecordId, caseAssign, start: new Date(start), end: new Date(new Date(start).getTime() + 3600_000), allDay: false, creator: 'mgr', editor: 'mgr'
+  })
+  await mk('2027-03-10T14:00:00+08:00', b.id)
+  await mk('2027-03-10T09:00:00+08:00', a.id)
+  await mk('2027-03-10T16:00:00+08:00', a.id, 'psy2')
+  await mk('2027-03-10T10:00:00+08:00', closed.id)
+  await mk('2027-03-10T11:00:00+08:00', 0) // 未連結個案
+  await mk('2027-03-09T23:59:00+08:00', a.id) // 前一天
+  await mk('2027-03-11T00:00:00+08:00', a.id) // 隔天第一刻
+  await mk('2027-03-11T09:00:00+08:00', a.id)
+
+  // 時段外不發
+  assert.equal(await runDaily(new Date('2027-03-10T06:59:00+08:00')), 0)
+  assert.equal(await runDaily(new Date('2027-03-10T12:00:00+08:00')), 0)
+  assert.equal(await runDaily(new Date('2027-03-10T07:00:00+08:00')), 2)
+  // 程式重新啟動後再執行也不重複
+  assert.equal(await sendTodayTalks(new Date('2027-03-10T08:00:00+08:00')), 0)
+
+  const mine = (await inbox('psy')).items.filter(x => x.type === 'talk.today')
+  assert.equal(mine.length, 1)
+  assert.equal(mine[0].title, '今日晤談 2 場')
+  assert.equal(mine[0].body, '09:00 甲生、14:00 乙生')
+  assert.equal(mine[0].link, '/calendar?date=2027-03-10')
+  assert.equal((await inbox('psy2')).items.find(x => x.type === 'talk.today').body, '16:00 甲生')
+  // 隔天會再發一次
+  assert.equal(await runDaily(new Date('2027-03-11T07:03:00+08:00')), 1)
+})
+
+test('今日晤談補發：只列還沒結束的晤談；全部結束就不發', async () => {
+  const db = t.db
+  const a = await db.CaseRecord.findOne({ where: { memberUid: 'S301' } })
+  const mk = (start, end, caseAssign, extra = {}) => db.Calendar.create({
+    title: '晤談', caserecordId: a.id, caseAssign, start: new Date(start), end: end === null ? null : new Date(end), allDay: false, creator: 'mgr', editor: 'mgr', ...extra
+  })
+  await mk('2027-04-07T09:00:00+08:00', '2027-04-07T10:00:00+08:00', 'psy') // 已結束
+  await mk('2027-04-07T09:30:00+08:00', null, 'psy') // 沒有結束時間，以 1 小時計，已結束
+  await mk('2027-04-07T10:30:00+08:00', '2027-04-07T11:30:00+08:00', 'psy') // 進行中
+  await mk('2027-04-07T14:00:00+08:00', '2027-04-07T15:00:00+08:00', 'psy')
+  await mk('2027-04-07T00:00:00+08:00', null, 'psy', { allDay: true })
+  await mk('2027-04-07T08:00:00+08:00', '2027-04-07T09:00:00+08:00', 'psy2') // 全部結束
+
+  assert.equal(await runDaily(new Date('2027-04-07T11:00:00+08:00')), 1)
+  const n = (await inbox('psy')).items.find(x => x.link === '/calendar?date=2027-04-07')
+  assert.equal(n.title, '今日晤談 3 場')
+  assert.equal(n.body, '全天 甲生、10:30 甲生、14:00 甲生')
+})
+
+test('清除：只能清除自己的已讀通知；未讀保留；清除後不會重複通知', async () => {
+  const db = t.db
+  const { c, items } = await inbox('psy')
+  const target = items.find(x => x.type === 'talk.overdue')
+  assert.equal((await c.del(`/api/v1/me/notifications/${target.id}`)).status, 409) // 未讀
+  await c.post(`/api/v1/me/notifications/${target.id}/read`)
+  const other = await t.login('psy2')
+  assert.equal((await other.del(`/api/v1/me/notifications/${target.id}`)).status, 404)
+  assert.equal((await c.del(`/api/v1/me/notifications/${target.id}`)).status, 204)
+  assert.equal((await c.del(`/api/v1/me/notifications/${target.id}`)).status, 404)
+  assert.ok(!(await inbox('psy')).items.some(x => x.id === target.id))
+  // 定時工作再執行也不會重發
+  assert.equal(await checkOverdueTalkRecords(new Date('2027-02-10T12:00:00+08:00')), 0)
+
+  // 清除全部已讀：未讀保留、別人的不受影響
+  const others = await db.Notification.count({ where: { userId: 6, clearedAt: null } })
+  const unread = await db.Notification.create({ userId: 4, type: 'case.closed', title: '未讀', readAt: null })
+  assert.equal((await c.del('/api/v1/me/notifications/read')).status, 204)
+  const after = await inbox('psy')
+  assert.equal(after.meta.read, 0)
+  assert.ok(after.items.every(x => x.readAt === null))
+  assert.ok(after.items.some(x => x.id === unread.id))
+  assert.equal(await db.Notification.count({ where: { userId: 6, clearedAt: null } }), others)
+  assert.equal((await t.anon().del('/api/v1/me/notifications/read')).status, 401)
 })
 
 test('從事件填寫晤談紀錄會連結事件（calendarId）', async () => {

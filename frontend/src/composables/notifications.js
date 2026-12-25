@@ -6,7 +6,7 @@ import { ref } from 'vue'
 import { api } from '../api/client.js'
 
 /**
- * @typedef {'case.assigned' | 'event.scheduled' | 'event.changed' | 'event.cancelled' | 'talk.overdue' | 'case.closed'} NotificationType
+ * @typedef {'case.assigned' | 'event.scheduled' | 'event.changed' | 'event.cancelled' | 'talk.overdue' | 'talk.today' | 'case.closed'} NotificationType
  */
 
 /**
@@ -51,15 +51,15 @@ export function stopPolling () {
 
 /**
  * @param {{ unreadOnly?: boolean, page?: number, pageSize?: number }} [q]
- * @returns {Promise<{ items: AppNotification[], total: number, unread: number }>}
+ * @returns {Promise<{ items: AppNotification[], total: number, unread: number, read: number }>}
  */
 export async function fetchNotifications (q = {}) {
   const { data, meta } = await api.get('/me/notifications', {
     params: { unreadOnly: q.unreadOnly ? 'true' : undefined, page: q.page ?? 1, pageSize: q.pageSize ?? 20 }
   })
-  const m = /** @type {{ total?: number, unread?: number } | undefined} */ (meta)
+  const m = /** @type {{ total?: number, unread?: number, read?: number } | undefined} */ (meta)
   unreadCount.value = m?.unread ?? unreadCount.value
-  return { items: /** @type {AppNotification[]} */ (data), total: m?.total ?? 0, unread: m?.unread ?? 0 }
+  return { items: /** @type {AppNotification[]} */ (data), total: m?.total ?? 0, unread: m?.unread ?? 0, read: m?.read ?? 0 }
 }
 
 /** @param {number} id */
@@ -73,6 +73,16 @@ export async function markAllRead () {
   unreadCount.value = 0
 }
 
+/** 清除單筆已讀通知 @param {number} id */
+export async function clearNotification (id) {
+  await api.del(`/me/notifications/${id}`)
+}
+
+/** 清除全部已讀通知（未讀的保留） */
+export async function clearRead () {
+  await api.del('/me/notifications/read')
+}
+
 /** 通知種類的顯示文字與顏色 @type {Record<NotificationType, { label: string, color: string }>} */
 export const TYPE_META = {
   'case.assigned': { label: '個案指派', color: '#5B8C7A' },
@@ -80,6 +90,7 @@ export const TYPE_META = {
   'event.changed': { label: '排程異動', color: '#C98B3C' },
   'event.cancelled': { label: '排程取消', color: '#C2554B' },
   'talk.overdue': { label: '紀錄待填', color: '#C98B3C' },
+  'talk.today': { label: '今日晤談', color: '#5B8C7A' },
   'case.closed': { label: '個案結案', color: '#8A958F' }
 }
 

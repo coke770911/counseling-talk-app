@@ -1,7 +1,7 @@
 <script setup>
 // @ts-check
 /**
- * 報表共用版面：查詢條件（日期區間或學期）、統計卡、資料表、下載 Excel
+ * 報表共用版面：查詢條件（日期區間或學期）、統計卡、圖表、資料表、下載 Excel
  */
 import { ref, computed, h } from 'vue'
 import { NCard, NDatePicker, NSelect, NButton, NDataTable, NEmpty, NIcon, NSpace, useMessage } from 'naive-ui'
@@ -9,6 +9,7 @@ import { Search, Download } from '@vicons/tabler'
 import { api, errorMessage } from '../../api/client.js'
 import { exportXlsx } from '../../utils/excel.js'
 import { tsToDateParam } from '../../utils/format.js'
+import ReportChart from './ReportChart.vue'
 
 /**
  * @typedef {object} ReportColumn
@@ -35,7 +36,9 @@ const props = defineProps({
   /** 是否顯示 No. 序號欄 */
   rowNumber: { type: Boolean, default: true },
   /** 由資料計算統計卡 */
-  stats: { type: /** @type {import('vue').PropType<(rows: Row[]) => StatItem[]>} */ (Function), default: null }
+  stats: { type: /** @type {import('vue').PropType<(rows: Row[]) => StatItem[]>} */ (Function), default: null },
+  /** 圖表的分類與計算方式 */
+  chart: { type: /** @type {import('vue').PropType<import('./stats.js').ChartConfig>} */ (Object), required: true }
 })
 
 const message = useMessage()
@@ -86,6 +89,8 @@ const semesterOptions = recentSemesters(now).map(s => ({ label: `${s.slice(0, -1
 const loading = ref(false)
 const exporting = ref(false)
 const searched = ref(false)
+/** 目前結果的查詢期間（查詢後再改條件也不受影響） */
+const period = ref('')
 /** @type {import('vue').Ref<Row[]>} */
 const rows = ref([])
 
@@ -129,6 +134,9 @@ async function onSubmit () {
   try {
     const { data } = await api.get(props.endpoint, { params })
     rows.value = /** @type {Row[]} */ (data ?? [])
+    period.value = props.mode === 'semester'
+      ? `${params.semester.slice(0, -1)} 學年度第 ${params.semester.slice(-1)} 學期`
+      : `${params.from}～${params.to}`
     searched.value = true
   } catch (err) {
     message.error(errorMessage(err, '查詢失敗，請稍後再試。'))
@@ -190,6 +198,8 @@ const pagination = { pageSize: 50, showSizePicker: true, pageSizes: [20, 50, 100
         <div class="stat-value">{{ s.value }}</div>
       </div>
     </div>
+
+    <report-chart v-if="searched && rows.length > 0" :title="title" :period="period" :rows="rows" :config="chart" />
 
     <n-card class="card-soft" :bordered="false" :content-style="{ padding: '8px 8px 16px' }">
       <n-empty v-if="!searched && !loading" description="設定查詢條件後按「查詢」" style="padding: 56px 0" />
