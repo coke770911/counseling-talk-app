@@ -73,6 +73,15 @@
  */
 
 /**
+ * @typedef {{
+ *   id: number, requestId: string, memberUid: string, memberName: string, unitName: string | null, mobile: string,
+ *   services: string[], topics: string[], tests: string[], preferredTimes: { start: string, end: string }[],
+ *   status: 'pending' | 'scheduled' | 'cancelled', caseId: number | null, calendarId: number | null,
+ *   handledBy: string | null, handledAt: Date | null, createdAt: Date, updatedAt: Date
+ * }} IntakeRequestAttrs
+ */
+
+/**
  * @typedef {Timestamps & {
  *   id: number, caseId: number, keyinUser: string, keyinDate: Date, keyinDateLocal?: string,
  *   refProcessesId: number, refLevelId: number, refTheme: string, talkContent: string | null,
@@ -115,6 +124,7 @@
  * @property {ModelOf<CalendarAttrs>} Calendar
  * @property {ModelOf<CaseRecordAttrs>} CaseRecord
  * @property {ModelOf<TalkRecordAttrs>} TalkRecord
+ * @property {ModelOf<IntakeRequestAttrs>} IntakeRequest
  * @property {ModelOf<CloseRecordAttrs>} CloseRecord
  * @property {ModelOf<MemberAttrs>} Member
  * @property {ModelOf<RefAttrs>} RefIdentity

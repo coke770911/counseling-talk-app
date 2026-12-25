@@ -6,7 +6,7 @@ import { ref } from 'vue'
 import { api } from '../api/client.js'
 
 /**
- * @typedef {'case.assigned' | 'event.scheduled' | 'event.changed' | 'event.cancelled' | 'talk.overdue' | 'talk.today' | 'case.closed'} NotificationType
+ * @typedef {'case.assigned' | 'event.scheduled' | 'event.changed' | 'event.cancelled' | 'talk.overdue' | 'talk.today' | 'case.closed' | 'intake.requested'} NotificationType
  */
 
 /**
@@ -91,7 +91,8 @@ export const TYPE_META = {
   'event.cancelled': { label: '排程取消', color: '#C2554B' },
   'talk.overdue': { label: '紀錄待填', color: '#C98B3C' },
   'talk.today': { label: '今日晤談', color: '#5B8C7A' },
-  'case.closed': { label: '個案結案', color: '#8A958F' }
+  'case.closed': { label: '個案結案', color: '#8A958F' },
+  'intake.requested': { label: '學生預約', color: '#5A7FA6' }
 }
 
 /**

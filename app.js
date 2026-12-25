@@ -40,6 +40,9 @@ if (process.env.NODE_ENV !== 'test') app.use(logger(process.env.NODE_ENV === 'pr
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
 
+// 給其他系統呼叫的 API（以金鑰驗證、不使用 cookie，所以不需要 X-Requested-With）
+app.use('/api/v1/external', require('./routes/api/v1/external'))
+
 // RESTful API
 app.use('/api/v1', requireXhrForUnsafe, require('./routes/api/v1'))
 app.use('/api', (req, res, next) => { next(notFound('找不到 API')) })

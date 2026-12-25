@@ -7,10 +7,11 @@
  */
 
 const express = require('express')
-const { Op, QueryTypes } = require('sequelize')
+const { Op } = require('sequelize')
 const db = require('../../../models')
 const { getPrincipal } = require('../../../lib/auth/middleware')
 const { audit, changedFields, changeSummary } = require('../../../lib/audit')
+const { fetchSchoolProfile, schoolText } = require('../../../lib/schoolProfile')
 
 /** 操作紀錄：基本資料欄位名稱 */
 const MEMBER_FIELD_LABELS = {
@@ -121,21 +122,6 @@ router.get('/:uid', async (req, res) => {
   ok(res, member)
 })
 
-/**
- * 由校務資料庫取得基本資料（預存程序，參數化查詢）；查無資料回 null
- * @param {string} uid
- * @returns {Promise<Record<string, unknown> | null>}
- */
-async function fetchSchoolProfile (uid) {
-  /** @type {Record<string, unknown>[]} */
-  const rows = await db.sequelize.query('[dbo].[getMemberData] :uid', {
-    replacements: { uid },
-    type: QueryTypes.SELECT,
-    nest: true
-  })
-  return rows[0] ?? null
-}
-
 router.get('/:uid/school-profile', async (req, res) => {
   const uid = parse(uidParam, req.params.uid)
   const profile = await fetchSchoolProfile(uid)
@@ -161,18 +147,6 @@ const SYNC_FIELDS = [
   ['contactRelation', 'relatn_name', '緊急聯絡人關係'],
   ['contactTel', 'spvr_tel', '緊急聯絡人電話']
 ]
-
-/**
- * 校務資料的值轉成字串
- * @param {unknown} v
- * @returns {string}
- */
-function schoolText (v) {
-  if (v === null || v === undefined) return ''
-  if (typeof v === 'string') return v.trim()
-  if (typeof v === 'number') return String(v)
-  return ''
-}
 
 // 依教務處最新資料更新系所、年級、班級、聯絡方式、緊急聯絡人
 // 只覆蓋教務處有值且不同的欄位；教務處查無或暫時無法連線時不更新（synced: false），不影響開啟

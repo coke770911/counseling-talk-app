@@ -10,7 +10,7 @@ export const ROLE = /** @type {const} */ ({ ADMIN: 1, CASE_MANAGER: 2, COUNSELOR
 
 /**
  * 權限項目（與後端 lib/access.js 一致）
- * @typedef {'case.create' | 'case.edit' | 'case.delete' | 'case.close' | 'talk.manageAll' | 'event.manageAll' | 'report.full' | 'room.manage' | 'user.manage' | 'audit.view'} Permission
+ * @typedef {'case.create' | 'case.edit' | 'case.delete' | 'case.close' | 'intake.manage' | 'talk.manageAll' | 'event.manageAll' | 'report.full' | 'room.manage' | 'user.manage' | 'audit.view'} Permission
  */
 /** @typedef {'all' | 'managed' | 'assigned'} DataScope */
 

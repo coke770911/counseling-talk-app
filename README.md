@@ -1,6 +1,6 @@
 # 諮商管理系統（counseling-talk-app）
 
-目前版本：1.2.6
+目前版本：1.2.7
 
 ## 技術架構
 
@@ -35,6 +35,7 @@ lib/
   errors.js            ApiError 與常用錯誤
   errorHandler.js      錯誤轉成 problem+json
   validate.js          zod 驗證與共用欄位
+  schoolProfile.js     教務處學生資料查詢與欄位對應
   birthday.js          生日與年齡換算（台灣時區）
   environment.js       判斷正式／測試／開發環境（畫面上方的環境提醒）
   respond.js           統一成功回應 { data, meta }
@@ -45,6 +46,7 @@ services/authApi.js    校內帳號密碼驗證 API
 routes/api/v1/         RESTful API（JSON）
 models/                Sequelize 模型；types.js 為 JSDoc 型別
 migrations/            資料庫異動
+docs/intake-api.md     學生預約 API 串接說明（提供給對方系統）
 scripts/dev.js         開發模式（前端持續編譯＋後端自動重啟，單一 port）
 scripts/test-db/       SQL Server 測試庫建立與測試執行
 test/                  API 測試
@@ -237,6 +239,8 @@ pm2 restart ecosystem.config.js --update-env
 | 空間 | `GET /rooms[?includeDisabled=true]`、`GET /rooms/:id`、`POST /rooms`、`PATCH/DELETE /rooms/:id` | 讀取：登入者；寫入與 includeDisabled：管理者 |
 | 行事曆 | `GET /events?start=&end=`、`GET /events/:id`、`POST /events`（`weekrepeat` 0～52）、`PATCH/DELETE /events/:id` | 改刪：管理者、個管員、建立者、被指派心理師 |
 | 個案 | `GET /cases?q=&status=open\|closed\|all`、`GET /cases/:id`、`POST /cases`、`PATCH /cases/:id`、`DELETE /cases/:id` | 依角色範圍；修改限管理者、個管員；刪除限管理者 |
+| 學生預約 | `GET /intake-requests?status=pending\|scheduled\|cancelled\|all`、`GET /intake-requests/:id`、`POST /intake-requests/:id/schedule`、`POST /intake-requests/:id/cancel` | `intake.manage` |
+| 學生預約收件 | `POST /external/intake-requests` | 其他系統以金鑰呼叫，見 `docs/intake-api.md` |
 | 結案 | `GET/POST/PATCH /cases/:id/closure` | 依角色範圍；建立結案與個案改為已結案在同一交易 |
 | 晤談紀錄 | `GET /talk-records?q=&levelIds=1,2`、`GET /talk-records/:id`、`GET/POST /cases/:caseId/talk-records`、`PATCH/DELETE /talk-records/:id` | 新增：管理者、該個案個管員與心理師；改刪：輸入者本人或管理者 |
 | 基本資料 | `GET /members?q=`、`GET /members/:uid`、`POST /members`、`PATCH /members/:uid`、`GET /members/:uid/school-profile`、`POST /members/:uid/sync-school-profile`（開啟時同步教務處資料） | 登入者；不提供刪除（405） |
@@ -264,6 +268,17 @@ pm2 restart ecosystem.config.js --update-env
 - 修改只記**欄位名稱**（例如「修改：晤談內容、危機評估」），不存資料內容，避免操作紀錄變成第二份敏感資料；角色記錄權限的增減項目。
 - 每筆記錄帳號、姓名、IP、瀏覽器。寫入失敗只記到主控台，不影響原本的操作。
 
+## 學生預約
+
+學生在其他系統填寫「個別諮商（輔導）預約表」，由對方伺服器呼叫 `POST /api/v1/external/intake-requests` 送入，存放在 `IntakeRequests` 資料表。串接說明 [docs/intake-api.md](docs/intake-api.md) 可直接提供給對方。
+
+1. 收件後，具備 `intake.manage` 權限的人會收到站內通知，行事曆上方的「學生預約」清單也會列出。
+2. 點選預約或通知，會自動帶入學生資料、預約項目、主題、測驗與希望時間；選心理師、時間、空間後送出。
+3. 送出時才建立基本資料與個案（以教務處資料為準，查無此人時用預約表內容），並排入行事曆、通知心理師。學生已有未結案個案時沿用該個案。
+
+- 設定：`INTAKE_API_KEY`（至少 32 字元，留空即不開放）、`INTAKE_ALLOWED_IPS`（允許的來源 IP，留空不限制）。
+- 對方的預約編號 `requestId` 唯一，重送不會重複建立。
+
 ## 統計圖表
 
 「統計資料」的四個報表查詢後，會在表格上方顯示 D3.js 橫條圖，可切換分類（系所、學院、年級、主題、危機評估等）與計算方式（人次／人數等）。最多顯示 20 項，其餘合併成一項。圖表可匯出 PNG（1920 px 寬）或 SVG，檔名含分類與查詢期間。
@@ -281,6 +296,7 @@ pm2 restart ecosystem.config.js --update-env
 | 新增排程 | 替別人新增行事曆事件（每週重複只發一則） | 被指派的心理師 |
 | 排程異動／取消 | 事件時間或空間變更、事件刪除 | 被指派的心理師與建立者 |
 | 個案結案 | 建立結案紀錄 | 個管員與心理師 |
+| 學生預約 | 其他系統送入新的預約 | 具備 `intake.manage` 權限的人 |
 | 今日晤談 | 每天早上 7 點，列出當天排定晤談的個案與時間，每人彙整成一則；當天沒有晤談就不發。7 點時程式沒在執行，中午前啟動會補發，只列還沒結束的晤談 | 被指派的心理師 |
 | 紀錄待填 | 晤談已結束、事件未連結紀錄且心理師當天沒有該個案紀錄（每小時檢查最近 7 天，每個事件只通知一次） | 被指派的心理師 |
 
@@ -302,6 +318,7 @@ pm2 restart ecosystem.config.js --update-env
 | `case.edit` | 修改個案（改派心理師、個管員等） |
 | `case.delete` | 刪除個案 |
 | `case.close` | 填寫／修改結案紀錄 |
+| `intake.manage` | 處理學生預約：收到通知、安排初談、取消預約（migration `20261226000002` 預設給角色 1） |
 | `talk.manageAll` | 修改／刪除他人的晤談紀錄（含已結案個案）；沒有時只能改自己輸入、個案未結案的紀錄 |
 | `event.manageAll` | 修改／刪除所有行事曆事件；沒有時只能改自己建立或指派給自己的事件 |
 | `report.full` | 晤談紀錄、個案紀錄、心理假報表（學群系所統計所有人都能看） |
@@ -330,6 +347,7 @@ pm2 restart ecosystem.config.js --update-env
 | `20261219000004-create-notification.js` | `Notifications` 資料表（站內通知） |
 | `20261220000003-create-audit-log.js` | `AuditLogs` 資料表（操作紀錄），並把 `audit.view` 權限加給角色 1 |
 | `20261226000001-add-notification-cleared-at.js` | 站內通知新增 `clearedAt`（清除已讀通知的時間） |
+| `20261226000002-create-intake-request.js` | `IntakeRequests` 資料表（學生預約），並把 `intake.manage` 權限加給角色 1 |
 | `20261220000002-fix-report-procs.js` | 修正三支報表預存程序：結束日整天都算、學群系所「人數」改為不重複學生、排除已刪除的個案／晤談紀錄（修改內容見 `lib/reportProcs.js`，執行時讀出現有定義局部取代，不把連結伺服器位址放進版控） |
 | `20261220000001-add-role-permissions.js` | `UserAuths` 加上 `description`、`dataScope`、`permissions`（角色管理），並設定既有四個角色 |
 
@@ -344,6 +362,7 @@ npx sequelize-cli db:migrate --env production
 - 20200929 第一版初始化
 - 20230320 換語言由 PHP 改成 Node.js
 - 20250930 更新報表欄位
+- 20261226 新增學生預約：其他系統經 API 送入預約表，管理者收到通知後在行事曆安排（需執行 migration `20261226000002`，並設定 `INTAKE_API_KEY`）
 - 20261226 新增每日早上的今日晤談通知；已讀通知可單則或全部清除（需執行 migration `20261226000001`）；四個統計報表加上 D3.js 圖表，可匯出 PNG／SVG；補齊 Model 與資料庫的欄位定義
 - 20261225 非正式環境時，每頁最上方固定顯示「測試環境」提醒；資料庫改由 `NODE_ENV` 自動選用（production 連 `DB_*`、development 連 `TEST_DB_*`），開發時不會連到正式資料；`.env` 重新分組；`npm run test:mssql` 須加 `-- --wipe` 才會執行
 - 20261222 頁尾版權改為「亞東科技大學 諮商中心」，年份取自建置日期（不需手動更新），不再顯示完整建置時間

@@ -4,7 +4,7 @@
  * 行事曆：空間（resource）時間格、週、月、清單；選取時段新增、點事件看資訊、拖拉移動
  */
 import { ref, shallowRef, watch, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { NCard, NButton, NIcon, useMessage } from 'naive-ui'
 import { FileExport } from '@vicons/tabler'
 import FullCalendar from '@fullcalendar/vue3'
@@ -16,10 +16,13 @@ import interactionPlugin from '@fullcalendar/interaction'
 import zhTwLocale from '@fullcalendar/core/locales/zh-tw'
 import { api, errorMessage } from '../../api/client.js'
 import { palette } from '../../theme.js'
+import { can } from '../../auth.js'
 import { lookups } from '../../composables/lookups.js'
 import { exportXlsx } from '../../utils/excel.js'
 import EventCreateModal from './EventCreateModal.vue'
 import EventInfoModal from './EventInfoModal.vue'
+import IntakePanel from './IntakePanel.vue'
+import IntakeScheduleModal from './IntakeScheduleModal.vue'
 
 /** @typedef {import('@fullcalendar/core').CalendarOptions} CalendarOptions */
 
@@ -41,6 +44,7 @@ import EventInfoModal from './EventInfoModal.vue'
  */
 
 const route = useRoute()
+const router = useRouter()
 const message = useMessage()
 
 /** @type {import('vue').Ref<InstanceType<typeof FullCalendar> | null>} */
@@ -62,6 +66,37 @@ const infoEventId = ref(null)
 function queryDate () {
   const d = route.query.date
   return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined
+}
+
+// ---- 學生預約：清單點選或通知連結（?intake=編號）→ 開啟安排視窗 ----
+const canIntake = can('intake.manage')
+/** @type {import('vue').Ref<InstanceType<typeof IntakePanel> | null>} */
+const intakePanel = ref(null)
+const showIntake = ref(false)
+/** @type {import('vue').Ref<number | null>} */
+const intakeId = ref(null)
+
+/** @param {number} id */
+function openIntake (id) {
+  intakeId.value = id
+  showIntake.value = true
+}
+
+watch(() => route.query.intake, (v) => {
+  if (!canIntake || typeof v !== 'string' || !/^\d+$/.test(v)) return
+  openIntake(Number(v))
+  // 開啟後移除參數，再點同一則通知時才會再次開啟
+  const query = { ...route.query }
+  delete query.intake
+  void router.replace({ query })
+}, { immediate: true })
+
+/** @param {string | null} start 排定的開始時間；取消或已被處理時為 null */
+function onIntakeHandled (start) {
+  void intakePanel.value?.reload()
+  if (start === null) return
+  calendarApi()?.gotoDate(start)
+  refetch()
 }
 
 function calendarApi () {
@@ -290,12 +325,14 @@ function onDeleted (_id) {
         匯出 Excel
       </n-button>
     </div>
+    <intake-panel v-if="canIntake" ref="intakePanel" @select="openIntake" />
     <n-card class="card-soft cal-card" :content-style="{ padding: '16px 18px 20px' }">
       <full-calendar ref="calendarRef" :options="options" />
     </n-card>
 
     <event-create-modal v-model:show="showCreate" :selection="selection" :rooms="rooms" @created="refetch" />
     <event-info-modal v-model:show="showInfo" :event-id="infoEventId" :rooms="rooms" @deleted="onDeleted" />
+    <intake-schedule-modal v-if="canIntake" v-model:show="showIntake" :request-id="intakeId" :rooms="rooms" @handled="onIntakeHandled" />
   </div>
 </template>
 
